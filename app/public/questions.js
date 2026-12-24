@@ -21,6 +21,12 @@ export const EXAMS = {
   pca: { cloud: 'gcp', name: 'Professional Cloud Architect', code: 'PCA', questions: 55, minutes: 120, domains: [
     { id: 'design', name: 'Designing and planning', weight: 25 }, { id: 'provision', name: 'Managing and provisioning', weight: 17.5 }, { id: 'secure', name: 'Security and compliance', weight: 17.5 },
     { id: 'optimize', name: 'Analyzing and optimizing', weight: 15 }, { id: 'implement', name: 'Managing implementation', weight: 12.5 }, { id: 'excel', name: 'Operations excellence', weight: 12.5 }] },
+  ocif: { cloud: 'oci', name: 'OCI Foundations', code: '1Z0-1085', questions: 55, minutes: 85, domains: [
+    { id: 'concepts', name: 'Cloud concepts', weight: 15 }, { id: 'core', name: 'Core OCI services', weight: 45 },
+    { id: 'security', name: 'Security and compliance', weight: 20 }, { id: 'pricing', name: 'Pricing, billing and support', weight: 20 }] },
+  ocia: { cloud: 'oci', name: 'OCI Architect Associate', code: '1Z0-1072', questions: 55, minutes: 90, domains: [
+    { id: 'identity', name: 'Identity and access', weight: 20 }, { id: 'network', name: 'Networking', weight: 30 },
+    { id: 'compute', name: 'Compute', weight: 20 }, { id: 'storage', name: 'Storage', weight: 15 }, { id: 'balance', name: 'Load balancing and databases', weight: 15 }] },
 };
 export const TOPICS = { billing: 'Billing and pricing', shared: 'Shared responsibility', wellarch: 'Well-Architected', storage: 'Storage tiers and lifecycle', databases: 'Managed databases', network: 'Networking and hybrid', security: 'IAM and security', serverless: 'Serverless and decoupling', dr: 'Disaster recovery', basics: 'Cloud basics and service types', governance: 'Governance and infrastructure as code', compute: 'Virtual machines and web apps', monitor: 'Monitoring and backup' };
 
@@ -580,5 +586,151 @@ q('pca-23', 'excel', 'dr', null, 'Backups of a database run every night without 
 q('pca-24', 'excel', 'wellarch', null, 'After an outage, what does a good review look like?',
   [['It looks for causes in the system without blaming people, and ends with tasks that have an owner', 'People then speak openly, and the same failure becomes less likely.']],
   [['It finds the person who made the mistake', 'People will hide problems next time, and the weak spot in the system stays.'], ['It is skipped when the service is back', 'The cause is still there and will return.'], ['It is written, but only for the managers', 'The teams who could prevent the next outage do not learn from it.']]);
+
+// ---------- Oracle Cloud ----------
+q("ocif-01", "concepts", "basics", "oci-lab1", "A team wants servers without buying hardware, and wants to pay only for what it uses. Which cloud idea is this?",
+  [["Pay as you go for resources you rent","You rent capacity and pay for what you use, instead of buying machines up front."]],
+  [["A private data center that you own","That is the opposite: you buy and run the hardware yourself."],["A fixed yearly license for every server","Cloud use is metered. A fixed license does not follow what you use."],["A backup tape stored off site","Off-site tapes are a backup method, not the cloud model."]]);
+q("ocif-02", "concepts", "shared", "oci-lab5", "Who patches the operating system of a compute instance that you created in OCI?",
+  [["You do. Oracle runs the cloud, and you manage what you put in it","In the shared responsibility model the customer patches the guest operating system of an instance."]],
+  [["Oracle does, for every instance","Oracle maintains the hardware and the hypervisor, not the operating system you installed."],["Nobody, because instances patch themselves","Instances do not patch themselves unless you set that up."],["The internet provider","The provider of your internet connection has no role in patching your servers."]]);
+q("ocif-03", "concepts", "basics", null, "What is an OCI region?",
+  [["A geographic area with one or more availability domains","A region is a localized geographic area, and it contains availability domains."]],
+  [["A single physical server","A region holds many data centers, not one server."],["A folder inside a compartment","Compartments are logical folders, not places."],["A billing account","Billing is separate from where resources run."]]);
+q("ocif-04", "concepts", "dr", "oci-lab6", "You want a workload to survive the loss of one data center inside a region. What do you use?",
+  [["Availability domains, or fault domains inside one availability domain","Availability domains are separate data centers. Fault domains separate hardware inside one of them."]],
+  [["A second compartment in the same data center","A compartment does not move the workload to other hardware."],["A larger shape on the same host","A bigger shape on the same host still fails with that host."],["Object Storage versioning","Versioning keeps old copies of files. It does not keep servers running."]]);
+q("ocif-05", "core", "network", "oci-lab1", "What is a VCN?",
+  [["Your private virtual network in one region","A virtual cloud network is the private network where you place subnets and instances."]],
+  [["A public bucket for files","Buckets belong to Object Storage."],["A user group","Groups are part of IAM."],["A billing report","A VCN is a network, not a report."]]);
+q("ocif-06", "core", "network", "oci-lab1", "How many addresses does OCI keep in every subnet?",
+  [["Three: the network address, the default gateway and the broadcast address","OCI reserves the first two addresses and the last one in each subnet."]],
+  [["Five, the same as AWS","AWS reserves five. OCI reserves three."],["None, every address is usable","The network address, the gateway and the broadcast address are reserved."],["One, only the broadcast address","OCI also keeps the network address and the default gateway."]]);
+q("ocif-07", "core", "network", "oci-lab3", "A public subnet needs to reach the internet. What must its route table contain?",
+  [["A route for 0.0.0.0/0 that points to an internet gateway","The internet gateway is the door, and the route tells the subnet to use it."]],
+  [["A route to a service gateway only","A service gateway reaches Oracle services, not the whole internet."],["A security list with no rules","An empty security list blocks traffic. It does not route it."],["A NAT gateway that is turned off","A disabled or missing path cannot carry internet traffic."]]);
+q("ocif-08", "core", "compute", "oci-lab3", "What does a compute shape describe?",
+  [["The CPUs, memory and network of an instance","The shape is the size of the instance: processor, memory and bandwidth."]],
+  [["The operating system image only","The image is chosen separately from the shape."],["The name of the compartment","The compartment is where the instance lives."],["The public IP address","The address is assigned to the network card, not by the shape name."]]);
+q("ocif-09", "core", "storage", "oci-lab2", "Which storage keeps files as objects in buckets?",
+  [["Object Storage","Object Storage stores files as objects inside buckets."]],
+  [["Block Volume","Block Volume is a disk attached to an instance."],["File Storage","File Storage is a shared file system mounted by instances."],["A security list","A security list is a firewall, not storage."]]);
+q("ocif-10", "core", "storage", "oci-lab2", "A bucket must not be readable by strangers. Which access type do you keep?",
+  [["NoPublicAccess","NoPublicAccess keeps the bucket private. Only signed requests that a policy allows can read it."]],
+  [["ObjectRead","ObjectRead lets anyone read objects without signing in."],["ObjectReadWithoutList","This still lets anyone read an object if they know its name."],["PublicReadWrite","That would let strangers change the files too."]]);
+q("ocif-11", "core", "databases", null, "Which OCI service is a managed Oracle Database that you do not install yourself?",
+  [["Autonomous Database","Autonomous Database is managed by Oracle, including patching and tuning."]],
+  [["A compute instance with a disk","You would install and manage the database yourself there."],["Object Storage","Object Storage holds files, not a running database."],["A load balancer","A load balancer spreads requests. It does not store data."]]);
+q("ocif-12", "core", "governance", "oci-lab5", "What is a compartment used for?",
+  [["To group resources and control who can manage them","Compartments organize resources, and policies can be limited to one compartment."]],
+  [["To give an instance a public address","Addresses come from the subnet and the network card."],["To store encryption keys","Keys are stored in a vault."],["To replace a region","A compartment is logical. It is not a location."]]);
+q("ocif-13", "security", "security", "oci-lab5", "A new IAM user can sign in but cannot create anything. Why?",
+  [["No policy gives the user permission yet","Users get no permissions until a group they belong to is allowed by a policy."]],
+  [["The user must first create a VCN","Creating a VCN also needs a policy."],["Users are administrators by default","New users are not administrators by default."],["The tenancy has no region","A tenancy always has a home region."]]);
+q("ocif-14", "security", "security", "oci-lab3", "How do security lists treat traffic?",
+  [["They only allow. Traffic that no rule allows is dropped","Security lists have allow rules only. There is no deny rule."]],
+  [["They deny first and then allow","OCI security lists do not have deny rules."],["They allow everything unless a rule denies it","The default is to drop what is not allowed."],["They apply only to buckets","Security lists apply to traffic in a subnet."]]);
+q("ocif-15", "security", "security", "oci-lab4", "Where should an application keep a database password?",
+  [["In a secret in a vault","Vault secrets keep passwords encrypted and out of the code."]],
+  [["In the source code","Anyone who reads the code then has the password."],["In the instance name","Names are visible and are not encrypted secrets."],["In a public bucket","A public bucket would expose the password."]]);
+q("ocif-16", "security", "security", "oci-lab5", "Which statement lets developers manage resources only in the dev compartment?",
+  [["Allow group developers to manage all-resources in compartment dev","The statement names the group, the verb and the compartment."]],
+  [["Allow group developers to manage all-resources in tenancy","That gives the group the whole tenancy, not only dev."],["Allow any-user to manage all-resources in compartment dev","That would let everyone manage dev."],["Deny group developers to inspect compartment dev","A deny is not how OCI grants access, and inspect is read only."]]);
+q("ocif-17", "pricing", "billing", null, "Which pricing model charges less when you commit to use a service for a period?",
+  [["A committed or universal credit commitment","A commitment lowers the price in exchange for agreeing to spend an amount."]],
+  [["Pay as you go at the list price","Pay as you go has no commitment discount."],["The free tier only","The free tier is limited free usage, not a commitment discount."],["A support ticket","Support does not change the usage price by itself."]]);
+q("ocif-18", "pricing", "billing", "oci-lab5", "How can a company see the cost of one department separately?",
+  [["Put that department in its own compartment and filter the cost report by compartment","Compartments can separate usage in cost reports."]],
+  [["Give every user a different region","Regions are locations, and they do not label a department."],["Turn off all tags and compartments","Then the costs cannot be separated."],["Use one public bucket for invoices","A bucket does not split the bill by department."]]);
+q("ocif-19", "pricing", "billing", null, "What does the OCI free tier include?",
+  [["A set of always-free services, plus trial credits for new accounts","New accounts get trial credits, and some services stay free within limits."]],
+  [["Unlimited use of every service","The free tier has limits."],["Free support engineers on site","Support visits are not part of the free tier."],["A free physical server shipped to you","The free tier is cloud usage, not hardware."]]);
+q("ocif-20", "pricing", "billing", null, "Who do you contact when a production service is down and you need Oracle to help?",
+  [["Oracle Support, with a support request","Support requests are how you ask Oracle for help with a service problem."]],
+  [["The compartment administrator of another company","Another company cannot open your Oracle support case."],["A security list","A security list cannot contact support."],["Object Storage","Storage does not handle support cases."]]);
+q("ocif-21", "core", "network", "oci-lab6", "What does a load balancer do?",
+  [["It sends requests to healthy backend servers","A load balancer spreads traffic across backends that pass health checks."]],
+  [["It stores files","That is Object Storage."],["It creates users","Creating users is the job of IAM, not of a load balancer."],["It encrypts disks only","Encryption is not the job of a load balancer."]]);
+q("ocif-22", "security", "security", "oci-lab3", "What is the difference between a security list and a network security group?",
+  [["A security list applies to a subnet. A network security group applies to the network cards you attach it to","Both allow traffic, but they are attached at different places."]],
+  [["A network security group applies to a whole region","An NSG belongs to a VCN and is attached to network cards."],["A security list can only deny traffic","Security lists only allow."],["They are the same object with two names","They are separate resources."]]);
+q("ocif-23", "core", "governance", "oci-lab1", "Which tool describes OCI resources in files so you can create them again?",
+  [["Terraform, with the oracle/oci provider","Terraform files describe the resources, and the provider creates them."]],
+  [["A security list","A security list filters traffic."],["A health check","A health check tests backends."],["A budget alert","A budget warns about cost. It does not create resources."]]);
+q("ocif-24", "concepts", "wellarch", null, "Which design keeps a web site up when one instance fails?",
+  [["Two instances behind a load balancer","If one instance fails, the load balancer sends traffic to the other."]],
+  [["One large instance","One instance is a single point of failure."],["A private bucket","A bucket does not serve the running site by itself."],["A stopped instance","A stopped instance serves nothing."]]);
+q("ocia-01", "identity", "security", "oci-lab5", "Developers must manage instances in dev and nothing in prod. What do you create?",
+  [["A group for developers and a policy that allows that group to manage instances in compartment dev","Group membership plus a policy scoped to dev gives exactly that access."]],
+  [["A policy that allows developers to manage all-resources in tenancy","That is wider than dev."],["A public subnet","A subnet does not grant IAM permissions."],["A vault key","A key encrypts data. It does not grant access to manage instances."]]);
+q("ocia-02", "identity", "governance", "oci-lab5", "Where do IAM users and groups live?",
+  [["In the tenancy, not inside a compartment","Users and groups are tenancy-wide. Compartments hold other resources."]],
+  [["Inside each subnet","Subnets hold network addresses."],["Inside a bucket","Buckets hold objects."],["On each instance","Instances do not store IAM users."]]);
+q("ocia-03", "identity", "security", "oci-lab5", "An instance must read a bucket without storing a user key on it. What do you use?",
+  [["A dynamic group of instances and a policy for that dynamic group","Dynamic groups let instances call services with their own identity."]],
+  [["A public bucket","That would expose the files to everyone."],["The root user API key copied to the instance","A root key on a server is a large risk."],["An internet gateway","A gateway routes traffic. It does not identify the instance."]]);
+q("ocia-04", "identity", "security", "oci-lab5", "Which policy verb allows reading a resource but not changing it?",
+  [["inspect, or read when the contents are needed","inspect lists resources. read also shows their details. Neither changes them."]],
+  [["manage","manage includes create, change and delete."],["use","use can change some things, but it is more than reading."],["delete","delete removes resources."]]);
+q("ocia-05", "network", "network", "oci-lab1", "You need a subnet for web servers that can have public IP addresses. What do you create?",
+  [["A public subnet, and an internet gateway with a default route","Public addresses work only when the subnet allows them and a route reaches an internet gateway."]],
+  [["A private subnet with public addresses prohibited","That subnet cannot give instances public addresses."],["A bucket","A bucket is storage."],["A compartment only","A compartment does not route traffic."]]);
+q("ocia-06", "network", "network", "oci-lab3", "Instances in a private subnet must download updates, but the internet must not start connections to them. What do you add?",
+  [["A NAT gateway, and a route for 0.0.0.0/0 to it","A NAT gateway allows outbound connections only."]],
+  [["An internet gateway","An internet gateway allows traffic both ways for public addresses."],["A public IP on each instance","A public IP lets the internet reach the instance if rules allow it."],["A second security list with no rules","That does not give outbound internet access."]]);
+q("ocia-07", "network", "network", "oci-lab2", "Private instances must reach Object Storage without using the internet. What do you add?",
+  [["A service gateway","A service gateway reaches Oracle services over the Oracle network."]],
+  [["An internet gateway","That sends the traffic over the internet."],["A public bucket","Making the bucket public does not create a private path."],["A larger shape","The shape does not change the network path."]]);
+q("ocia-08", "network", "network", "oci-lab3", "Web traffic to an instance times out. The instance is running and has a public IP. The route to the internet gateway exists. What do you check next?",
+  [["Whether a security list or network security group allows TCP port 80","If the path exists, the firewall rules are the next reason traffic is dropped."]],
+  [["Whether the bucket is versioned","Versioning does not affect web traffic to an instance."],["Whether the user has an email address","Email is unrelated to the packet path."],["Whether the vault is deleted","A vault does not filter port 80."]]);
+q("ocia-09", "network", "network", "oci-lab1", "Two subnets in the same VCN cannot use overlapping ranges. Why?",
+  [["Addresses inside one VCN must be unique so routing can tell them apart","Overlapping subnet ranges would make addresses ambiguous."]],
+  [["Because buckets need unique names","Bucket names are unrelated to subnet ranges."],["Because each subnet must be a /16","Subnets can be smaller than the VCN."],["Because OCI allows only one subnet","A VCN can have many subnets."]]);
+q("ocia-10", "network", "network", "oci-lab6", "A load balancer health check fails for every backend. The servers answer on port 80 from inside the subnet. What is a likely cause?",
+  [["The security list does not allow the health check to reach port 80","Health checks are traffic too, and a security list can drop them."]],
+  [["The bucket versioning is off","Versioning does not affect health checks."],["The compartment name is too short","Names do not block health checks."],["The tenancy has two regions","Regions do not block a health check inside one subnet."]]);
+q("ocia-11", "network", "dr", "oci-lab6", "You want instances spread across separate hardware racks in one availability domain. What do you use?",
+  [["Fault domains","Fault domains separate hardware inside an availability domain."]],
+  [["Compartments","Compartments are logical folders."],["Namespaces","A namespace names Object Storage."],["Security lists","Security lists filter traffic."]]);
+q("ocia-12", "compute", "compute", "oci-lab3", "You need to stop an instance but keep its boot volume. Which action do you use?",
+  [["Stop","Stop keeps the instance and its disks. Terminate deletes the instance."]],
+  [["Terminate","Terminate removes the instance."],["Delete the VCN","That removes the network, not a clean stop."],["Remove the public IP only","That changes reachability, not the running state."]]);
+q("ocia-13", "compute", "compute", "oci-lab3", "A startup script should install a web server when the instance is created. Where do you put it?",
+  [["In the instance metadata as user data","Cloud-init reads user data and runs the script at first boot."]],
+  [["In a security list rule","A rule cannot install software."],["In the compartment description","A description is only text for people."],["In the route table","A route table only forwards packets."]]);
+q("ocia-14", "compute", "compute", "oci-lab6", "Which shape choice fits a small test web server?",
+  [["VM.Standard.E2.1.Micro","The micro shape is a small instance, enough for a test web server."]],
+  [["A shape with no memory","Every shape has memory. This is not a real choice."],["A vault","A vault stores keys, not a server."],["A bucket","A bucket stores files, not a running server."]]);
+q("ocia-15", "compute", "compute", "oci-lab3", "An instance has no public IP, and you did not ask for one. Can the internet open a connection to it?",
+  [["No. Without a public IP the internet cannot reach it directly","A private address is not reachable from the internet."]],
+  [["Yes, every instance is public","Instances are not public unless they have a public address and rules allow it."],["Yes, if the bucket is public","A bucket setting does not expose an instance."],["Yes, if the user is an administrator","IAM rights do not give the instance a public path."]]);
+q("ocia-16", "storage", "storage", "oci-lab2", "Someone overwrote a file in a bucket with versioning enabled. How do you get the old file back?",
+  [["Restore or download the previous version of the object","Versioning keeps earlier copies when a file is overwritten."]],
+  [["Create a new VCN","A network does not restore files."],["Stop the instance","Stopping a server does not restore an object."],["Change the security list","A firewall rule does not keep file versions."]]);
+q("ocia-17", "storage", "storage", "oci-lab2", "What is the Object Storage namespace?",
+  [["The unique name of your tenancy in Object Storage, used in bucket paths","Buckets live inside the namespace of the tenancy."]],
+  [["The name of a subnet","A subnet is a network range."],["A fault domain","A fault domain is hardware placement."],["A policy statement","A policy grants permissions."]]);
+q("ocia-18", "storage", "storage", "oci-lab4", "Which service stores encryption keys that secrets use?",
+  [["Vault","A vault holds the keys that encrypt secrets and other data."]],
+  [["A route table","A route table forwards packets."],["An internet gateway","A gateway connects a VCN to the internet."],["A load balancer","A load balancer spreads requests."]]);
+q("ocia-19", "storage", "storage", "oci-lab2", "You want to upload main.tf from your project folder to a bucket. Which command does that?",
+  [["oci os object put --bucket-name notes --file main.tf","The object put command uploads a local file."]],
+  [["oci os bucket delete --bucket-name notes","That deletes the bucket."],["oci network vcn list","That lists networks."],["oci iam user list","That lists users."]]);
+q("ocia-20", "balance", "monitor", "oci-lab6", "A load balancer sends traffic to only one of two web servers. What do you check?",
+  [["Whether the second server is in the backend set","A server receives traffic only if it is a backend."]],
+  [["Whether the first server has a longer name","Names do not decide traffic."],["Whether versioning is on","Versioning is a bucket setting."],["Whether a compartment is empty","An empty compartment is unrelated."]]);
+q("ocia-21", "balance", "monitor", "oci-lab6", "The site must keep working when one web server is stopped. What must be true?",
+  [["The load balancer has another healthy backend","The remaining healthy backend can answer the requests."]],
+  [["The stopped server keeps a public IP","A stopped server does not answer."],["The bucket is public","A public bucket does not replace a web server."],["SSH is open to the world","SSH access does not keep the site up."]]);
+q("ocia-22", "balance", "databases", null, "Which database service patches and tunes itself?",
+  [["Autonomous Database","Oracle manages patching and tuning for Autonomous Database."]],
+  [["A database you install on a compute instance","Then you patch it yourself."],["Object Storage","Object Storage is not a database."],["A security list","A security list is a firewall."]]);
+q("ocia-23", "balance", "monitor", "oci-lab6", "What does a backend set health check use to decide that a server is healthy?",
+  [["It connects to the backend and checks the response, for example an HTTP path","The health checker uses the protocol, port and path you set."]],
+  [["It reads the compartment description","Descriptions are not health checks."],["It counts the users in IAM","Users do not show whether a server answers."],["It checks the bucket versioning","Versioning is unrelated to server health."]]);
+q("ocia-24", "identity", "security", "oci-lab5", "Which TWO are good habits for OCI policies?",
+  [["Give access to a group, not to one user by name","Groups make access easier to review and change."],["Limit the policy to the compartment that needs it","A smaller scope limits the damage of a mistake."]],
+  [["Give every group manage all-resources in tenancy","That is far more access than most groups need."],["Put API keys in a public bucket","That exposes the keys."]]);
 
 export const QUESTIONS = list;

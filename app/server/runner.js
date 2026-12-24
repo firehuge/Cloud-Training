@@ -1,11 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawn } from 'node:child_process';
-import { AWS_BIN, AZ_BIN, AZURE, CLOUDS, CLOUD_NAMES, ENABLED_CLOUDS, GCLOUD_BIN, GCP, TF_BIN, TF_CLI_CONFIG, ENGINES, REGION, ROOT, DATA_DIR, TF_CONCURRENCY, howToEnable } from './config.js';
+import { spawn, execFileSync } from 'node:child_process';
+import { AWS_BIN, AZ_BIN, AZURE, CLOUDS, CLOUD_NAMES, ENABLED_CLOUDS, GCLOUD_BIN, GCP, OCI, OCI_BIN, TF_BIN, TF_CLI_CONFIG, ENGINES, REGION, ROOT, DATA_DIR, TF_CONCURRENCY, howToEnable } from './config.js';
 import { gatewayUrl, openAs } from './gateway.js';
 import { CA_FILE, proxyUrl } from './azure-gateway.js';
 import { GCP_CA_FILE, gcpProxyUrl } from './gcp-gateway.js';
-import { UserError, credentials, engineHealth, projectDir, projectId, record, spaceOf, subscriptionId } from './workspaces.js';
+import { OCI_CA_FILE, ociProxyUrl } from './oci-gateway.js';
+import { tenancyId, UserError, credentials, engineHealth, projectDir, projectId, record, spaceOf, subscriptionId } from './workspaces.js';
 
 // ---------- command line parsing (no shell is ever involved) ----------
 export function tokenize(line) {
@@ -96,6 +97,26 @@ export function checkGcloud(args) {
   if (/^storage (cp|mv|rsync)\b/.test(words) && !target.startsWith('gs://') && (/^storage rsync/.test(words) || args.some((a) => /^(-[a-zA-Z]*[rR]|--recursive)$/.test(a)))) throw new UserError('Download files one by one. Copying whole folders to the project folder is turned off.');
 }
 
+const OCI_OFF = ['setup', 'session', 'raw-request'];
+const OCI_FLAGS = ['--config-file', '--profile', '--endpoint', '--auth', '--cli-rc-file', '--proxy', '--cert-bundle'];
+export function checkOci(args) {
+  if (args[0]?.startsWith('-') && !['--version', '-v', '--help', '-h'].includes(args[0])) throw new UserError('Put the command first and the options after it.');
+  const at = args.findIndex((a) => a.startsWith('-')), words = (at < 0 ? args : args.slice(0, at)).join(' ').toLowerCase();
+  const off = OCI_OFF.find((x) => words === x || words.startsWith(x + ' '));
+  if (off) throw new UserError(`"oci ${off}" is turned off: you are already signed in to your own simulated tenancy.`);
+  args.forEach((a, i) => {
+    const flag = a.split('=')[0];
+    if (flag.length > 3 && flag.startsWith('--') && OCI_FLAGS.some((b) => b === flag || b.startsWith(flag))) throw new UserError(`${flag} is turned off so that commands always go to your simulated tenancy.`);
+    const value = a.replace(/^--?[\w-]+=/, '');
+    for (const bare of [value, value.replace(/^file:\/\//i, '')]) {
+      if (/(^|\/)\.\.(\/|$)/.test(bare) || bare.startsWith('~')) throw new UserError('Use files from your own project folder only.');
+      if (/^(\.\/)?(\.[^/.]|simulator_|terraform\.tfstate)/.test(bare)) throw new UserError('Hidden files and the files this app manages are off limits.');
+      const nameLike = /^--?[\w-]*(name|id|query|filter|prefix|compartment)/;
+      if (bare.startsWith('/') && !nameLike.test(args[i - 1] || '') && !nameLike.test(flag) && fs.existsSync('/' + bare.split('/')[1])) throw new UserError('Absolute file paths are turned off. Use files from your project folder, for example hello.txt.');
+    }
+  });
+}
+
 const TF_COMMANDS = ['init', 'plan', 'apply', 'destroy', 'validate', 'fmt', 'state', 'output', 'show', 'version', 'providers', 'graph', 'import', 'taint', 'untaint', 'refresh', 'get'];
 const TF_NEEDS_ENGINE = ['plan', 'apply', 'destroy', 'import', 'refresh'];
 export function checkTf(args) {
@@ -112,7 +133,7 @@ export function checkFile(name, content) {
   if (typeof content !== 'string' || content.length > 200_000) throw new UserError('Files can be up to 200 KB.');
   if (!name.endsWith('.tf')) return;
   const code = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(#|\/\/).*$/gm, '');
-  if (/^\s*provisioner\b/m.test(code) || /[{;]\s*provisioner\b/.test(code)) throw new UserError('provisioner blocks are turned off here because they run commands on the training server. Use a startup script (user_data on AWS, custom_data on Azure, metadata_startup_script on Google Cloud) instead.');
+  if (/^\s*provisioner\b/m.test(code) || /[{;]\s*provisioner\b/.test(code)) throw new UserError('provisioner blocks are turned off here because they run commands on the training server. Use a startup script (user_data on AWS, custom_data on Azure, metadata_startup_script on Google Cloud, user_data on Oracle Cloud) instead.');
   if (/\bbackend\s*"/.test(code) || /^\s*cloud\s*\{/m.test(code)) throw new UserError('Remote state backends are turned off here. State is kept in your project folder.');
   // Terraform reads files with the server's own rights, so keep it in the project folder.
   if (/\b(templatefile|file(set|exists|md5|sha1|sha256|sha512|base64(sha256|sha512)?)?)\s*\(\s*"(\/|~|[^"]*\.\.)/.test(code)) throw new UserError('Use files from your own project folder only, for example file("hello.txt").');
@@ -185,10 +206,33 @@ provider "google" {
   fs.writeFileSync(path.join(dir, hasProvider ? 'simulator_gcp_override.tf' : 'simulator_gcp_provider.tf'), body);
   return body;
 }
+/** Oracle Cloud works the same way: oci-gateway.js answers the real host names. The key is written next to the config, in the workspace home. */
+function writeOciOverride(dir, ws) {
+  const tf = listFiles(dir).filter((f) => f.name.endsWith('.tf')).map((f) => f.content.replace(/^\s*#.*$/gm, '')).join('\n');
+  const hasProvider = /^\s*provider\s+"?oci"?\s*\{/m.test(tf);
+  const key = ociKeyFile(ws);
+  fs.writeFileSync(path.join(dir, 'simulator_oci_locals.tf'), `# Generated by Cloud Simulator. Your own simulated tenancy, which is also the root compartment.
+locals {
+  simulator_tenancy = "${tenancyId(ws)}"
+}
+`);
+  const body = `# Generated by Cloud Simulator. It signs Terraform in to your own simulated tenancy.
+# Delete this file and sign in with your own API key, and the rest of your code works against real Oracle Cloud.
+provider "oci" {
+  tenancy_ocid     = "${tenancyId(ws)}"
+  user_ocid        = "${OCI.user}"
+  fingerprint      = "${OCI.fingerprint}"
+  private_key_path = "${key}"
+${hasProvider ? '' : `  region           = "${OCI.region}"\n`}}
+`;
+  fs.writeFileSync(path.join(dir, hasProvider ? 'simulator_oci_override.tf' : 'simulator_oci_provider.tf'), body);
+  return body;
+}
 export function writeOverrideFor(ws, dir) {
   // A download command could have left a file with a name like ours. Only what is written below may stay.
   for (const f of fs.readdirSync(dir)) if (/^simulator_.*\.tf(\.json)?$/.test(f)) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
   if (ws.cloud === 'azure') return writeAzureOverride(dir, ws);
+  if (ws.cloud === 'oci') return writeOciOverride(dir, ws);
   return ws.cloud === 'gcp' ? writeGcpOverride(dir, ws) : writeOverride(dir, ENGINES[ws.engine].url);
 }
 
@@ -227,7 +271,28 @@ function gcpEnv(ws) {
     CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK: 'true', CLOUDSDK_SURVEY_DISABLE_PROMPTS: 'true',
   };
 }
+/** One throwaway API key per workspace generation. The simulator does not verify it. */
+function ociKeyFile(ws) {
+  const home = path.join(ws.dir, 'home'), key = path.join(home, `oci-${ws.ociGen || 0}.pem`);
+  if (!fs.existsSync(key)) {
+    fs.mkdirSync(home, { recursive: true, mode: 0o700 });
+    execFileSync('openssl', ['genrsa', '-out', key, '2048'], { stdio: 'ignore' });
+    fs.chmodSync(key, 0o600);
+  }
+  return key;
+}
+function ociEnv(ws) {
+  const tenancy = tenancyId(ws), home = path.join(ws.dir, 'home'), key = ociKeyFile(ws), config = path.join(home, `oci-${ws.ociGen || 0}.config`);
+  fs.writeFileSync(config, `[DEFAULT]\nuser=${OCI.user}\nfingerprint=${OCI.fingerprint}\ntenancy=${tenancy}\nregion=${OCI.region}\nkey_file=${key}\n`, { mode: 0o600 });
+  return {
+    PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', TERM: 'dumb', PAGER: 'cat', HTTPS_PROXY: ociProxyUrl(tenancy), HTTP_PROXY: ociProxyUrl(tenancy),
+    SSL_CERT_FILE: OCI_CA_FILE, REQUESTS_CA_BUNDLE: OCI_CA_FILE, CURL_CA_BUNDLE: OCI_CA_FILE, CHECKPOINT_DISABLE: '1', TF_IN_AUTOMATION: '1', ...(TF_CLI_CONFIG ? { TF_CLI_CONFIG_FILE: TF_CLI_CONFIG } : {}),
+    OCI_CLI_CONFIG_FILE: config, OCI_CLI_PROFILE: 'DEFAULT', OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: 'True', SUPPRESS_LABEL_WARNING: 'True', OCI_CLI_AUTH: 'api_key',
+    TF_VAR_tenancy_ocid: tenancy,
+  };
+}
 export async function childEnv(ws) {
+  if (ws.cloud === 'oci') return ociEnv(ws);
   if (ws.cloud === 'azure') return azureEnv(ws);
   if (ws.cloud === 'gcp') return gcpEnv(ws);
   const c = await credentials(ws), home = path.join(ws.dir, 'home');
@@ -308,14 +373,19 @@ export async function runLine(ws, project, line, emit, as = null) {
   return code;
 }
 
-const CLI = { aws: 'aws', azure: 'az', gcp: 'gcloud' }, CLI_NAME = { aws: 'AWS CLI', azure: 'Azure CLI', gcp: 'gcloud CLI' }, CLI_CLOUD = { aws: 'aws', awslocal: 'aws', az: 'azure', gcloud: 'gcp' };
-const TF_PREFIX = { aws: 'aws', azure: 'azurerm', gcp: 'google' };
+const CLI = { aws: 'aws', azure: 'az', gcp: 'gcloud', oci: 'oci' }, CLI_NAME = { aws: 'AWS CLI', azure: 'Azure CLI', gcp: 'gcloud CLI', oci: 'OCI CLI' }, CLI_CLOUD = { aws: 'aws', awslocal: 'aws', az: 'azure', gcloud: 'gcp', oci: 'oci' };
+const TF_PREFIX = { aws: 'aws', azure: 'azurerm', gcp: 'google', oci: 'oci' };
 /** as: { t, principal } runs an AWS CLI command with that role's or user's permissions. */
 async function runTool(ws, project, tool, args, sink, notify, as) {
   const cwd = projectDir(ws, project);
   if (as && /^(terraform|tflocal)$/.test(tool)) throw new UserError('Terraform needs broad permissions, so it runs as Admin here. Set "Run as" back to Admin.');
   const home = CLI_CLOUD[tool];
   if (home && home !== ws.cloud) throw new UserError(ENABLED_CLOUDS.includes(home) ? `This workspace is set to ${CLOUD_NAMES[ws.cloud]}. Pick ${CLOUD_NAMES[home]} at the top of the page to use the ${CLI_NAME[home]}.` : howToEnable(home));
+  if (tool === 'oci') {
+    checkOci(args);
+    if (!args.some((a) => ['--help', '-h', '--version', '-v'].includes(a))) await requireEngine(ws);
+    return exec(OCI_BIN, args, { cwd, env: ociEnv(ws), emit: sink, timeout: 300_000 });
+  }
   if (tool === 'gcloud') {
     checkGcloud(args);
     if (!args.some((a) => ['--help', '-h', '--version', '-v'].includes(a))) await requireEngine(ws);
@@ -349,7 +419,7 @@ async function runTool(ws, project, tool, args, sink, notify, as) {
     return f ? 0 : 1;
   }
   if (tool === 'help') {
-    sink(`Commands: ${CLI[ws.cloud]} ..., terraform ..., ls, cat <file>\nPipes: | grep, | head, | tail, | sort, | wc -l\nEverything runs in your project folder against the simulated ${{ azure: 'subscription', gcp: 'project' }[ws.cloud] || 'account'}.\n`);
+    sink(`Commands: ${CLI[ws.cloud]} ..., terraform ..., ls, cat <file>\nPipes: | grep, | head, | tail, | sort, | wc -l\nEverything runs in your project folder against the simulated ${{ azure: 'subscription', gcp: 'project', oci: 'tenancy' }[ws.cloud] || 'account'}.\n`);
     return 0;
   }
   throw new UserError(`"${tool}" is not available. This console runs ${CLI[ws.cloud]}, terraform, ls, cat and help.`);

@@ -49,6 +49,12 @@ export function gcpReserved(cidr) {
   if (!c || c.size < 8) return [];
   return [[c.base, 'Network address'], [c.base + 1, 'Default gateway'], [c.last - 1, 'Reserved for future use'], [c.last, 'Broadcast (not supported in a VPC, still reserved)']].map(([n, why]) => ({ ip: intToIp(n), why }));
 }
+/** Oracle Cloud keeps three: the network address, the default gateway, and the broadcast address. */
+export function ociReserved(cidr) {
+  const c = parseCidr(cidr);
+  if (!c || c.size < 4) return [];
+  return [[c.base, 'Network address'], [c.base + 1, 'Default gateway'], [c.last, 'Broadcast (not supported in a VCN, still reserved)']].map(([n, why]) => ({ ip: intToIp(n), why }));
+}
 export function splitCidr(cidr, newPrefix, limit = 256) {
   const c = parseCidr(cidr);
   if (!c || newPrefix < c.prefix || newPrefix > 32) return [];

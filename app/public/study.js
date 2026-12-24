@@ -194,3 +194,18 @@ export const GCP_NOTES = {
     'A global load balancer with backends in several regions keeps one address alive when a region fails.'],
     pick: [['One address for the whole world', 'Global external Application Load Balancer'], ['After an outage', 'Review without blame, with tasks']] },
 };
+
+export const OCI_NOTES = {
+  basics: { labs: ['oci-lab1'], pick: [['Oracle Cloud', 'OCI']], points: ['A region is a geographic area with one or more availability domains. Fault domains separate hardware inside one availability domain.', 'You rent capacity and pay for what you use.'] },
+  shared: { labs: ['oci-lab3'], pick: [['Oracle Cloud', 'OCI']], points: ['Oracle runs the cloud. You manage the operating system, the data and the access rules of what you create.'] },
+  dr: { labs: ['oci-lab6'], pick: [['Oracle Cloud', 'OCI']], points: ['Spread instances across fault domains or availability domains, and put a load balancer in front of them.'] },
+  network: { labs: ['oci-lab1', 'oci-lab3', 'oci-lab6'], pick: [['Oracle Cloud', 'OCI']], points: ['A VCN is your private network in one region. Subnets divide it.', 'OCI keeps three addresses in every subnet: the network address, the default gateway and the broadcast address.', 'An internet gateway plus a route for 0.0.0.0/0 lets a public subnet reach the internet. A NAT gateway lets a private subnet start outbound connections only.', 'Security lists and network security groups only allow. Traffic that no rule allows is dropped.'] },
+  compute: { labs: ['oci-lab3'], pick: [['Oracle Cloud', 'OCI']], points: ['The shape sets the CPUs and memory. User data can install a web server at first boot.', 'Stop keeps the disks. Terminate deletes the instance.'] },
+  storage: { labs: ['oci-lab2'], pick: [['Oracle Cloud', 'OCI']], points: ['Object Storage keeps files in buckets. Buckets are private with NoPublicAccess.', 'Versioning keeps the old copy when a file is overwritten.'] },
+  databases: { labs: ['oci-lab6'], pick: [['Oracle Cloud', 'OCI']], points: ['Autonomous Database is managed by Oracle, including patching and tuning.'] },
+  governance: { labs: ['oci-lab5'], pick: [['Oracle Cloud', 'OCI']], points: ['Compartments group resources. Policies can be limited to one compartment.', 'Terraform with the oracle/oci provider describes resources in files.'] },
+  security: { labs: ['oci-lab4', 'oci-lab5'], pick: [['Oracle Cloud', 'OCI']], points: ['Users and groups live in the tenancy. A user may do nothing until a group policy allows it.', 'Keep passwords in vault secrets, not in code.'] },
+  billing: { labs: ['oci-lab5'], pick: [['Oracle Cloud', 'OCI']], points: ['Pay as you go follows usage. A commitment can lower the price.', 'Compartments and tags help split a bill by team.'] },
+  wellarch: { labs: ['oci-lab6'], pick: [['Oracle Cloud', 'OCI']], points: ['Two instances behind a load balancer keep a site up when one instance fails.'] },
+  monitor: { labs: ['oci-lab6'], pick: [['Oracle Cloud', 'OCI']], points: ['A health check must be allowed by the security list, and every server that should answer must be in the backend set.'] },
+};

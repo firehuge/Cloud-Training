@@ -70,8 +70,8 @@ newer() { # is version 1 newer than version 2
   done
   return 1
 }
-is_clouds() { case "$1" in aws|aws,azure|aws,gcp|aws,azure,gcp) return 0 ;; *) return 1 ;; esac; }
-cloud_names() { printf '%s' "$1" | sed 's/aws/AWS/; s/azure/Azure/; s/gcp/Google Cloud/; s/,/, /g'; }
+is_clouds() { case "$1" in aws|aws,azure|aws,gcp|aws,oci|aws,azure,gcp|aws,azure,oci|aws,gcp,oci|aws,azure,gcp,oci) return 0 ;; *) return 1 ;; esac; }
+cloud_names() { printf '%s' "$1" | sed 's/aws/AWS/; s/azure/Azure/; s/gcp/Google Cloud/; s/oci/Oracle Cloud/; s/,/, /g'; }
 installed_clouds() { # what install.sh was last run with
   local c
   c="$(sed -n 's/^CLOUDS=//p' "$APP_DIR/.install-state" 2>/dev/null | tail -n 1)"
@@ -188,7 +188,7 @@ while [ $# -gt 0 ]; do
     --latest)   MODE=latest; shift ;;
     --version)  need "$1" $#; MODE=version; VERSION="${2#v}"; shift 2 ;;
     --from)     need "$1" $#; MODE=from; FROM="$(realpath -- "$2")"; shift 2 ;;
-    --clouds)   need "$1" $#; CLOUDS="$2"; is_clouds "$CLOUDS" || { echo "--clouds must be one of: aws   aws,azure   aws,gcp   aws,azure,gcp" >&2; exit 2; }; shift 2 ;;
+    --clouds)   need "$1" $#; CLOUDS="$2"; is_clouds "$CLOUDS" || { echo "--clouds must be one of: aws   aws,azure   aws,gcp   aws,oci   aws,azure,gcp   aws,azure,oci   aws,gcp,oci   aws,azure,gcp,oci" >&2; exit 2; }; shift 2 ;;
     --images)   need "$1" $#; IMAGES="$(realpath -- "$2")"; shift 2 ;;
     --verify)   need "$1" $#; MODE=verify; FROM="$(realpath -- "$2")"; shift 2 ;;
     --app)      need "$1" $#; APP_DIR="$(realpath -- "$2")"; shift 2 ;;
@@ -300,7 +300,7 @@ if run_install 35 95 ${EXTRA[@]+"${EXTRA[@]}"}; then
   SWAPPED=0
   save_state   # so on_exit keeps the new settings
   # The images of the old version are not needed any more. This frees disk space, and may fail harmlessly.
-  docker image rm "cloud-packet-tracer-web:$OLD" "cloud-packet-tracer-web:$OLD-azure" "cloud-packet-tracer-web:$OLD-gcp" "cloud-packet-tracer-web:$OLD-azure-gcp" >/dev/null 2>&1 || true
+  docker image rm "cloud-packet-tracer-web:$OLD" "cloud-packet-tracer-web:$OLD-azure" "cloud-packet-tracer-web:$OLD-gcp" "cloud-packet-tracer-web:$OLD-azure-gcp" "cloud-packet-tracer-web:$OLD-oci" "cloud-packet-tracer-web:$OLD-azure-oci" "cloud-packet-tracer-web:$OLD-gcp-oci" "cloud-packet-tracer-web:$OLD-azure-gcp-oci" >/dev/null 2>&1 || true
   log "Version $VERSION is running."
   progress "done" 100 "Version $VERSION is installed$([ -z "$CLOUDS" ] || printf ' with %s' "$(cloud_names "$CLOUDS")")."
 else

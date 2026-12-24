@@ -1,0 +1,5 @@
+# Only for Google Cloud and Oracle Cloud together. install.sh adds it after the files of those clouds, so the web image with all
+# the tools has a name of its own, and an earlier image stays on the server until it is not needed any more.
+services:
+  web:
+    image: cloud-packet-tracer-web:2.5.0-gcp-oci

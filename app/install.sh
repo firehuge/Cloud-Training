@@ -41,11 +41,11 @@ warning for that internal certificate until you trust Caddy's root certificate o
 use your own certificate.
 
 Clouds
-  --clouds <list>              Which clouds to simulate: aws (always), and azure and gcp if you add them,
+  --clouds <list>              Which clouds to simulate: aws (always), and azure, gcp and oci if you add them,
                                for example aws,azure or aws,azure,gcp. Each one adds a small container
                                and makes the web image larger (its CLI and Terraform provider).
                                The choice is remembered. --clouds aws turns the others off again.
-  --all-clouds                 Every cloud this version supports. Same as --clouds aws,azure,gcp today.
+  --all-clouds                 Every cloud this version supports. Same as --clouds aws,azure,gcp,oci today.
 
 TLS modes
   (default)                    Internal certificate from Caddy (tls internal), for a LAN or
@@ -97,13 +97,13 @@ Remove
 
 Examples
   ./install.sh
-  ./install.sh --clouds aws,azure,gcp
+  ./install.sh --clouds aws,azure,gcp,oci
   ./install.sh --domain cloudsim.corp.local --password 'choose-a-password'
   ./install.sh --cert /etc/pki/cloudsim.crt --key /etc/pki/cloudsim.key --no-docker-sock
   ./install.sh --domain cloudsim.example.com --letsencrypt
   ./install.sh --https-port 8443                 (ports 80 and 443 are used by something else)
   ./install.sh --no-tls --port 8088
-  ./install.sh --bundle cloud-simulator-bundle.tar.gz              (add --clouds aws,azure,gcp to include them)
+  ./install.sh --bundle cloud-simulator-bundle.tar.gz              (add --clouds aws,azure,gcp,oci to include them)
   ./install.sh --load cloud-simulator-bundle.tar.gz --password 'choose-a-password'
   ./install.sh --uninstall
 EOF
@@ -192,18 +192,20 @@ if [ "$KEEP" -eq 1 ] && [ "$(stateget UPDATER)" = 0 ]; then UPDATER=0; fi
 # Order: the option, then the choice from an earlier run, then what an offline bundle was made with, then AWS only.
 [ -n "$CLOUDS" ] || CLOUDS="$(stateget CLOUDS)"
 [ -n "$CLOUDS" ] || CLOUDS="$(cat .bundle-clouds 2>/dev/null || true)"
-AZURE=0 GCP=0
+AZURE=0 GCP=0 OCI=0
 for c in $(printf '%s' "${CLOUDS:-aws}" | tr 'A-Z,' 'a-z '); do
   case "$c" in
     aws) ;;
     azure) AZURE=1 ;;
     gcp) GCP=1 ;;
-    *) fail "--clouds does not know \"$c\". Use a list of aws, azure and gcp, for example aws,azure,gcp." ;;
+    oci) OCI=1 ;;
+    *) fail "--clouds does not know \"$c\". Use a list of aws, azure, gcp and oci, for example aws,azure,gcp,oci." ;;
   esac
 done
 CLOUDS=aws   # the AWS engines are always part of the app
 [ "$AZURE" -eq 0 ] || CLOUDS=$CLOUDS,azure
 [ "$GCP" -eq 0 ] || CLOUDS=$CLOUDS,gcp
+[ "$OCI" -eq 0 ] || CLOUDS=$CLOUDS,oci
 
 # ---------- prerequisites ----------
 check_docker() {
@@ -233,9 +235,19 @@ if [ "$GCP" -eq 1 ]; then
   IMAGES+=("$(image_of docker-compose.gcp.yml floci)")
   BUILD_FILES+=(-f docker-compose.gcp.yml)
 fi
-if [ "$AZURE" -eq 1 ] && [ "$GCP" -eq 1 ]; then
-  WEB_IMAGE="$(image_of docker-compose.azure-gcp.yml web)"
-  BUILD_FILES+=(-f docker-compose.azure-gcp.yml)
+if [ "$OCI" -eq 1 ]; then
+  WEB_IMAGE="$(image_of docker-compose.oci.yml web)"
+  IMAGES+=("$(image_of docker-compose.oci.yml floci)")
+  BUILD_FILES+=(-f docker-compose.oci.yml)
+fi
+# Two or more optional clouds share one web image, named after the clouds in it.
+EXTRA=""
+[ "$AZURE" -eq 0 ] || EXTRA="$EXTRA-azure"
+[ "$GCP" -eq 0 ] || EXTRA="$EXTRA-gcp"
+[ "$OCI" -eq 0 ] || EXTRA="$EXTRA-oci"
+if [ $((AZURE + GCP + OCI)) -ge 2 ]; then
+  WEB_IMAGE="$(image_of "docker-compose${EXTRA}.yml" web)"
+  BUILD_FILES+=(-f "docker-compose${EXTRA}.yml")
 fi
 
 # ---------- bundle (internet-connected computer) ----------
@@ -328,7 +340,7 @@ install_updater() {
 }
 
 # ---------- uninstall ----------
-ALL_FILES=(-f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml -f docker-compose.azure.yml -f docker-compose.gcp.yml)
+ALL_FILES=(-f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml -f docker-compose.azure.yml -f docker-compose.gcp.yml -f docker-compose.oci.yml -f docker-compose.azure-oci.yml -f docker-compose.gcp-oci.yml -f docker-compose.azure-gcp-oci.yml)
 [ ! -f docker-compose.tls-no-http.yml ] || ALL_FILES+=(-f docker-compose.tls-no-http.yml)
 if [ "$UNINSTALL" -eq 1 ]; then
   say "Stopping and removing Cloud Simulator containers"
@@ -524,7 +536,14 @@ fi
 [ "$NO_SOCK" -eq 0 ] || COMPOSE+=(-f docker-compose.no-sock.yml)
 [ "$AZURE" -eq 0 ] || COMPOSE+=(-f docker-compose.azure.yml)
 [ "$GCP" -eq 0 ] || COMPOSE+=(-f docker-compose.gcp.yml)
-[ "$AZURE$GCP" != 11 ] || COMPOSE+=(-f docker-compose.azure-gcp.yml)
+[ "$OCI" -eq 0 ] || COMPOSE+=(-f docker-compose.oci.yml)
+if [ $((AZURE + GCP + OCI)) -ge 2 ]; then
+  NAME=""
+  [ "$AZURE" -eq 0 ] || NAME="$NAME-azure"
+  [ "$GCP" -eq 0 ] || NAME="$NAME-gcp"
+  [ "$OCI" -eq 0 ] || NAME="$NAME-oci"
+  COMPOSE+=(-f "docker-compose${NAME}.yml")
+fi
 {
   echo "# Written by install.sh. Used by --uninstall and --keep-settings."
   echo "TLS=$TLS"
@@ -688,8 +707,8 @@ for _ in $(seq 1 "$TRIES"); do
     if [ -n "$(envget APP_PASSWORD)" ]; then printf '  Password: on (any user name).\n'; else printf '  Password: off. Use --password to turn it on before sharing the server.\n'; fi
     if [ "$NO_SOCK" -eq 1 ]; then printf '  Docker socket: not mounted. Lambda functions on LocalStack cannot run; everything else works.\n'; fi
     case "$CLOUDS" in
-      aws) printf '  Clouds: AWS. Add others in the Updates window of the page, or with ./install.sh --clouds aws,azure,gcp\n' ;;
-      *)   printf '  Clouds: %s. Switch between them at the top of the page.\n' "$(printf '%s' "$CLOUDS" | sed 's/aws/AWS/; s/azure/Azure/; s/gcp/Google Cloud/; s/,/, /g')" ;;
+      aws) printf '  Clouds: AWS. Add others in the Updates window of the page, or with ./install.sh --clouds aws,azure,gcp,oci\n' ;;
+      *)   printf '  Clouds: %s. Switch between them at the top of the page.\n' "$(printf '%s' "$CLOUDS" | sed 's/aws/AWS/; s/azure/Azure/; s/gcp/Google Cloud/; s/oci/Oracle Cloud/; s/,/, /g')" ;;
     esac
     IDLESHOW="$(envget IDLE_TIMEOUT_MINUTES)"; [ -n "$IDLESHOW" ] || IDLESHOW=30
     if [ "$IDLESHOW" = 0 ]; then printf '  Idle auto-pause: off.\n'; else printf '  Idle auto-pause: sandboxes unused for %s minutes are paused and restored when the trainee comes back.\n' "$IDLESHOW"; fi

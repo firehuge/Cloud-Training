@@ -39,11 +39,11 @@ export const DEFAULT_ENGINE = ENGINES[env.DEFAULT_ENGINE] ? env.DEFAULT_ENGINE :
  * Azure is optional: ./install.sh --clouds aws,azure adds its engine and turns it on here. The tenant and
  * app are the ones floci-az starts with. They are not secrets: they only work on the simulator.
  */
-export const CLOUDS = ['aws', 'azure', 'gcp'];
-/** ENABLED_CLOUDS is a list. GCP_ENABLED=1 adds Google Cloud to it, so the Compose files of two clouds do not have to agree on one list. */
-const asked = ['aws', ...(env.ENABLED_CLOUDS || '').split(',').map((s) => s.trim().toLowerCase()), ...(env.GCP_ENABLED === '1' ? ['gcp'] : [])];
+export const CLOUDS = ['aws', 'azure', 'gcp', 'oci'];
+/** ENABLED_CLOUDS is a list. GCP_ENABLED=1 and OCI_ENABLED=1 add Google Cloud and Oracle Cloud to it, so the Compose files of two clouds do not have to agree on one list. */
+const asked = ['aws', ...(env.ENABLED_CLOUDS || '').split(',').map((s) => s.trim().toLowerCase()), ...(env.GCP_ENABLED === '1' ? ['gcp'] : []), ...(env.OCI_ENABLED === '1' ? ['oci'] : [])];
 export const ENABLED_CLOUDS = CLOUDS.filter((c) => asked.includes(c));
-export const CLOUD_NAMES = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud' };
+export const CLOUD_NAMES = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', oci: 'Oracle Cloud' };
 /** What to do when somebody asks for a cloud that this server does not have. */
 export const howToEnable = (cloud) => `${CLOUD_NAMES[cloud]} is not turned on in this installation. Turn it on in the Updates window, or run this on the server: ./install.sh --clouds ${CLOUDS.filter((c) => c === cloud || ENABLED_CLOUDS.includes(c)).join(',')}`;
 export const AZURE_ENABLED = ENABLED_CLOUDS.includes('azure');
@@ -72,4 +72,19 @@ export const GCP = {
   zone: 'us-central1-a',
   user: 'trainee@cloud-simulator.example',
   token: 'cloud-simulator-training-token',
+};
+
+/**
+ * Oracle Cloud is optional too: --clouds aws,oci. The key is a made-up one. The simulator reads the tenancy from
+ * the signature but does not check the signature itself, so any key works, and only on the simulator.
+ */
+export const OCI_ENABLED = ENABLED_CLOUDS.includes('oci');
+export const OCI_BIN = env.OCI_BIN || 'oci';
+export const OCI = {
+  label: 'floci-oci',
+  url: (env.OCI_ENDPOINT || 'http://floci-oci:4599').replace(/\/+$/, ''),
+  healthPath: '/health',
+  region: 'us-ashburn-1',
+  user: 'ocid1.user.oc1..cloudsimulator',
+  fingerprint: 'aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99',
 };

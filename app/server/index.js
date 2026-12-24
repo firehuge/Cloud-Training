@@ -5,7 +5,7 @@ import { timingSafeEqual, createHash } from 'node:crypto';
 import express from 'express';
 import { zipSync, strToU8 } from 'fflate';
 import { ListObjectVersionsCommand } from '@aws-sdk/client-s3';
-import { APP_VERSION, ROOT, PORT, HOST, AZ_BIN, AZURE, AZURE_ENABLED, CLOUDS, CLOUD_NAMES, ENABLED_CLOUDS, ENGINES, GCLOUD_BIN, GCP, GCP_ENABLED, howToEnable, AWS_BIN, TF_BIN, APP_PASSWORD, DATA_DIR } from './config.js';
+import { APP_VERSION, ROOT, PORT, HOST, AZ_BIN, AZURE, AZURE_ENABLED, CLOUDS, CLOUD_NAMES, ENABLED_CLOUDS, ENGINES, GCLOUD_BIN, GCP, GCP_ENABLED, OCI, OCI_BIN, OCI_ENABLED, howToEnable, AWS_BIN, TF_BIN, APP_PASSWORD, DATA_DIR } from './config.js';
 import { UserError, getWorkspace, saveWorkspace, resetWorkspace, accountId, projectDir, engineHealth, spaceOf, isUsed } from './workspaces.js';
 import { runLine, stop, listFiles, checkFile, tfState, shellQuote, ensureData, writeOverrideFor } from './runner.js';
 import { readTopology, clients, getObjectText, filterLogs, writeFlowLogs } from './topology.js';
@@ -30,6 +30,11 @@ import * as exam from './exam.js';
 import { exportWorkspace, exportZip, importWorkspace } from './portable.js';
 import { guess, hashPin, isUnlocked, lock, unlock, validPin } from './pin.js';
 import { checkForUpdate, requestUpdate, updateStatus } from './updater.js';
+import { startOciGateway } from './oci-gateway.js';
+import { emptyOci, readOci } from './oci-topology.js';
+import { ociObjectText, ociTrace } from './oci-trace.js';
+import { OCI_CREATORS, ociAct } from './oci-create.js';
+import { OCI_LABS } from './labs-oci.js';
 import { ensureActive, idleStatus, isSuspended, jobEnd, jobStart, restoreWorkspace, startSweeper, suspendWorkspace, touch } from './idle.js';
 
 const app = express();
@@ -50,13 +55,14 @@ app.use(express.json({ limit: '1mb' }));
 const api = express.Router();
 app.use('/api', api);
 const tool = (bin, args, re) => new Promise((r) => execFile(bin, args, { timeout: 20_000 }, (_e, out = '') => r(re.exec(out)?.[1] || null)));
-const tools = Promise.all([tool(AWS_BIN, ['--version'], /aws-cli\/(\S+)/), tool(TF_BIN, ['version'], /Terraform v(\S+)/), AZURE_ENABLED && tool(AZ_BIN, ['--version'], /azure-cli\s+(\S+)/), GCP_ENABLED && tool(GCLOUD_BIN, ['version'], /Google Cloud SDK (\S+)/)]).then(([aws, terraform, az, gcloud]) => ({ aws, terraform, ...(az ? { az } : {}), ...(gcloud ? { gcloud } : {}) }));
+const tools = Promise.all([tool(AWS_BIN, ['--version'], /aws-cli\/(\S+)/), tool(TF_BIN, ['version'], /Terraform v(\S+)/), AZURE_ENABLED && tool(AZ_BIN, ['--version'], /azure-cli\s+(\S+)/), GCP_ENABLED && tool(GCLOUD_BIN, ['version'], /Google Cloud SDK (\S+)/), OCI_ENABLED && tool(OCI_BIN, ['--version'], /\b(\d+\.\d+\.\d+)\b/)]).then(([aws, terraform, az, gcloud, oci]) => ({ aws, terraform, ...(az ? { az } : {}), ...(gcloud ? { gcloud } : {}), ...(oci ? { oci } : {}) }));
 
 /** What each cloud plugs into the shared routes below. */
 const PARTS = {
   aws: { cli: 'aws', labs: LABS, makers: CREATORS, act, read: readTopology, empty: (ws) => demoTopology(ws.engine), spaces: Object.keys(ENGINES) },
   azure: { cli: 'az', labs: AZURE_LABS, makers: AZURE_CREATORS, act: azureAct, read: readAzure, empty: emptyAzure, spaces: ['azure'], trace: azureTrace, file: (page) => page.blob && blobText(page.blob) },
   gcp: { cli: 'gcloud', labs: GCP_LABS, makers: GCP_CREATORS, act: gcpAct, read: readGcp, empty: emptyGcp, spaces: ['gcp'], trace: gcpTrace, file: (page) => page.object && objectText(page.object) },
+  oci: { cli: 'oci', labs: OCI_LABS, makers: OCI_CREATORS, act: ociAct, read: readOci, empty: emptyOci, spaces: ['oci'], trace: ociTrace, file: (page, ws) => page.object && ociObjectText(page.object, ws) },
 };
 const partsOf = (ws) => PARTS[ws.cloud];
 
@@ -64,8 +70,8 @@ api.get('/health', async (_req, res) => {
   const engines = {};
   await Promise.all(Object.entries(ENGINES).map(async ([k, e]) => { engines[k] = { label: e.label, alb: e.alb, rds: e.rds, waf: e.waf, lambdaRuns: e.lambdaRuns, ...(await engineHealth(k)) }; }));
   const extra = async (k, label, enabled) => ({ label, enabled, ...(enabled ? await engineHealth(k).then(({ up, version }) => ({ up, version })) : { up: false, how: howToEnable(k) }) });
-  const [azure, gcp] = await Promise.all([extra('azure', AZURE.label, AZURE_ENABLED), extra('gcp', GCP.label, GCP_ENABLED)]);
-  res.json({ version: APP_VERSION, engines, clouds: { aws: { label: 'AWS', enabled: true }, azure, gcp }, tools: await tools });
+  const [azure, gcp, oci] = await Promise.all([extra('azure', AZURE.label, AZURE_ENABLED), extra('gcp', GCP.label, GCP_ENABLED), extra('oci', OCI.label, OCI_ENABLED)]);
+  res.json({ version: APP_VERSION, engines, clouds: { aws: { label: 'AWS', enabled: true }, azure, gcp, oci }, tools: await tools });
 });
 // The custom header doubles as cross-site request protection: other websites cannot send it.
 api.use((req, _res, next) => { req.ws = getWorkspace(req.get('x-workspace')); next(); });
@@ -189,7 +195,7 @@ api.post('/trace', async (req, res) => {
   const { trace: ownTrace, file } = partsOf(req.ws);
   if (ownTrace) {
     const r = ownTrace(t, { from, to, protocol: ['tcp', 'udp', 'icmp'].includes(protocol) ? protocol : 'tcp', port });
-    const b = r.page && await file(r.page);
+    const b = r.page && await file(r.page, req.ws);
     if (b) { r.page.html = /html/.test(b.type) ? b.text : `<pre>${b.text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`; }
     if (project) traced.add(`${accountId(req.ws)}:${project}`);
     return res.json(r);
@@ -349,6 +355,7 @@ ensureData();
 await startGateways();
 if (AZURE_ENABLED) await startAzureGateway();
 if (GCP_ENABLED) await startGcpGateway();
+if (OCI_ENABLED) await startOciGateway();
 topoClear = (name) => topo.delete(name);
 startSweeper();
 const server = app.listen(PORT, HOST, () => console.log(`Cloud Simulator on http://${HOST}:${PORT} (data in ${DATA_DIR})`));

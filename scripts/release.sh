@@ -38,6 +38,10 @@ grep -q "cloud-packet-tracer-web:$VERSION$" app/docker-compose.yml || fail "The 
 grep -q "cloud-packet-tracer-web:$VERSION-azure$" app/docker-compose.azure.yml || fail "The image tag in app/docker-compose.azure.yml is not $VERSION-azure."
 grep -q "cloud-packet-tracer-web:$VERSION-gcp$" app/docker-compose.gcp.yml || fail "The image tag in app/docker-compose.gcp.yml is not $VERSION-gcp."
 grep -q "cloud-packet-tracer-web:$VERSION-azure-gcp$" app/docker-compose.azure-gcp.yml || fail "The image tag in app/docker-compose.azure-gcp.yml is not $VERSION-azure-gcp."
+grep -q "cloud-packet-tracer-web:$VERSION-oci$" app/docker-compose.oci.yml || fail "The image tag in app/docker-compose.oci.yml is not $VERSION-oci."
+grep -q "cloud-packet-tracer-web:$VERSION-azure-oci$" app/docker-compose.azure-oci.yml || fail "The image tag in app/docker-compose.azure-oci.yml is not $VERSION-azure-oci."
+grep -q "cloud-packet-tracer-web:$VERSION-gcp-oci$" app/docker-compose.gcp-oci.yml || fail "The image tag in app/docker-compose.gcp-oci.yml is not $VERSION-gcp-oci."
+grep -q "cloud-packet-tracer-web:$VERSION-azure-gcp-oci$" app/docker-compose.azure-gcp-oci.yml || fail "The image tag in app/docker-compose.azure-gcp-oci.yml is not $VERSION-azure-gcp-oci."
 DIRTY="$(git status --porcelain)"
 if [ -n "$DIRTY" ]; then
   [ "${ALLOW_DIRTY:-0}" = 1 ] || fail "There are uncommitted changes. Commit them first."

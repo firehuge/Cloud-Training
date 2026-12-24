@@ -2,6 +2,8 @@
 # Everything the web app needs, with exact versions, so trainees need nothing but a browser.
 # 1 adds the gcloud CLI and the google provider. docker-compose.gcp.yml sets it.
 ARG INSTALL_GCP=0
+# 1 adds the OCI CLI and the oracle/oci provider. The Compose files for Oracle Cloud set it.
+ARG INSTALL_OCI=0
 
 FROM hashicorp/terraform:1.17.3 AS terraform
 
@@ -55,8 +57,20 @@ RUN mkdir -p /addon/opt/terraform-providers && cd /tmp/gcp-providers \
 
 FROM gcp-files-${INSTALL_GCP} AS gcp-files
 
+# Oracle Cloud is optional in the same way as Google Cloud: a set of files, built only when INSTALL_OCI=1.
+FROM node:24-bookworm-slim AS oci-files-0
+RUN mkdir /addon
+
+FROM tools AS oci-files-1
+ARG OCI_CLI_VERSION=3.99.1
+RUN [ "$(uname -m)" = x86_64 ] || { echo "The offline OCI CLI package used here is for x86_64 only, not $(uname -m)." >&2; exit 1; }   && apt-get update && apt-get install -y --no-install-recommends python3 python3-venv   && curl -fsSL "https://github.com/oracle/oci-cli/releases/download/v${OCI_CLI_VERSION}/oci-cli-${OCI_CLI_VERSION}-Ubuntu-22.04-Offline.zip" -o /tmp/oci.zip   && echo "684213872f65ab8ade5fa98543a01abb24207c2e4c7100da3bc60f61016a2d56  /tmp/oci.zip" | sha256sum -c -   && unzip -q /tmp/oci.zip -d /tmp/oci && rm /tmp/oci.zip   && cd /tmp/oci/oci-cli-installation && bash ./install.sh --offline-install --accept-all-defaults --install-dir /addon/opt/oci-cli --exec-dir /tmp/oci-bin   && mkdir -p /addon/opt/oci-bin && printf '#!/bin/sh\nexec /opt/oci-cli/bin/oci "$@"\n' > /addon/opt/oci-bin/oci && chmod 755 /addon/opt/oci-bin/oci   && find /addon/opt/oci-cli/bin -maxdepth 1 -type f -exec sed -i '1s|^#!/addon/opt/oci-cli/|#!/opt/oci-cli/|' {} + && rm -rf /tmp/oci /tmp/oci-bin
+COPY terraform/oci/versions.tf /tmp/oci-providers/
+RUN mkdir -p /addon/opt/terraform-providers && cd /tmp/oci-providers   && TF_PLUGIN_CACHE_DIR=/addon/opt/terraform-providers terraform init -no-color
+
+FROM oci-files-${INSTALL_OCI} AS oci-files
+
 FROM node:24-bookworm-slim AS web
-ENV NODE_ENV=production PORT=8088 DATA_DIR=/data TF_CLI_CONFIG_FILE=/srv/packet-tracer/terraform/terraform.rc PATH=/opt/aws-bin:/opt/gcloud/bin:$PATH
+ENV NODE_ENV=production PORT=8088 DATA_DIR=/data TF_CLI_CONFIG_FILE=/srv/packet-tracer/terraform/terraform.rc PATH=/opt/aws-bin:/opt/gcloud/bin:/opt/oci-bin:$PATH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates groff-base tini && rm -rf /var/lib/apt/lists/*
 COPY --from=tools /opt/aws-cli /opt/aws-cli
 RUN mkdir -p /opt/aws-bin && ln -s /opt/aws-cli/v2/current/bin/aws /opt/aws-bin/aws
@@ -70,6 +84,10 @@ ARG INSTALL_GCP
 RUN if [ "$INSTALL_GCP" = 1 ]; then apt-get update \
   && apt-get install -y --no-install-recommends openssl $([ "$(uname -m)" = x86_64 ] || echo python3) && rm -rf /var/lib/apt/lists/*; fi
 COPY --from=gcp-files /addon/ /
+ARG INSTALL_OCI
+RUN if [ "$INSTALL_OCI" = 1 ]; then apt-get update \
+  && apt-get install -y --no-install-recommends openssl python3 && rm -rf /var/lib/apt/lists/*; fi
+COPY --from=oci-files /addon/ /
 COPY server ./server
 COPY public ./public
 COPY labs ./labs

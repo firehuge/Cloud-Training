@@ -15,8 +15,8 @@ import * as R53 from '@aws-sdk/client-route-53';
 import * as RDS from '@aws-sdk/client-rds';
 import * as ACM from '@aws-sdk/client-acm';
 import * as WAF from '@aws-sdk/client-wafv2';
-import { AZURE, DATA_DIR, ENABLED_CLOUDS, ENGINES, GCP, TF_BIN } from './config.js';
-import { getWorkspace, projectId, projectIn, saveWorkspace, subscriptionId } from './workspaces.js';
+import { AZURE, DATA_DIR, ENABLED_CLOUDS, ENGINES, GCP, OCI, TF_BIN } from './config.js';
+import { getWorkspace, projectId, tenancyId, projectIn, saveWorkspace, subscriptionId } from './workspaces.js';
 import { childEnv, freeSlot, takeSlot, workspaceRunning } from './runner.js';
 import { clients } from './topology.js';
 
@@ -54,6 +54,7 @@ const SPACES = [
   { space: 'moto', cloud: 'aws', engine: 'moto', gen: 'gen' },
   { space: 'azure', cloud: 'azure', engine: 'azure', gen: 'azureGen' },
   { space: 'gcp', cloud: 'gcp', engine: 'gcp', gen: 'gcpGen' },
+  { space: 'oci', cloud: 'oci', engine: 'oci', gen: 'ociGen' },
 ];
 /** A view of the workspace as it works in one space, whatever cloud is selected now. */
 const viewOf = (ws, s) => ({ ...ws, cloud: s.cloud, ...(s.cloud === 'aws' ? { engine: s.engine } : {}) });
@@ -138,10 +139,10 @@ async function exec(bin, args, { cwd, env, input }) {
     if (input) { child.stdin.on('error', () => {}); child.stdin.end(input); }
   });
 }
-const CLI = { aws: 'aws', azure: 'az', gcp: 'gcloud' };
+const CLI = { aws: 'aws', azure: 'az', gcp: 'gcloud', oci: 'oci' };
 const workDir = (v, project) => { const d = project && fs.existsSync(path.join(v.root, project)) ? path.join(v.root, project) : (v.projects[0]?.dir || v.root); fs.mkdirSync(d, { recursive: true }); return d; };
 async function cloud(v, args, project) {
-  const extra = v.cloud === 'aws' ? ['--output', 'json', '--no-cli-pager'] : v.cloud === 'azure' ? ['-o', 'json', '--only-show-errors'] : ['--format=json', '--quiet'];
+  const extra = v.cloud === 'aws' ? ['--output', 'json', '--no-cli-pager'] : v.cloud === 'azure' ? ['-o', 'json', '--only-show-errors'] : v.cloud === 'oci' ? [] : ['--format=json', '--quiet'];
   const r = await exec(CLI[v.cloud], [...args, ...extra], { cwd: workDir(v, project), env: await childEnv(v.wsView) });
   if (r.code) throw Object.assign(new Error(CLI[v.cloud] + ' ' + args.slice(0, 3).join(' ') + ' failed: ' + r.err.trim().slice(0, 300)), { stderr: r.err });
   const text = r.out.toString('utf8');
@@ -227,7 +228,26 @@ async function gcpInventory(v) {
   for (const a of (await gcpGet('/v1/projects/' + p + '/serviceAccounts?pageSize=100')).accounts || []) items.push({ kind: 'account', id: a.email, name: a.email });
   return items;
 }
-const inventory = (v) => (v.cloud === 'aws' ? awsInventory(v) : v.cloud === 'azure' ? azureInventory(v) : gcpInventory(v));
+async function ociGet(tenancy, u) {
+  const r = await fetch(OCI.url + u, { headers: { authorization: 'Signature version="1",keyId="' + tenancy + '/ocid1.user.oc1..cloudsimulator/aa:bb:cc:dd:ee:ff:00:11:22:33:44:55:66:77:88:99",algorithm="rsa-sha256",headers="date (request-target) host",signature="Y2xvdWQ="' }, signal: AbortSignal.timeout(10_000) });
+  if (!r.ok) return [];
+  const body = await r.json().catch(() => []);
+  return Array.isArray(body) ? body : [];
+}
+async function ociInventory(v) {
+  const t = tenancyId(v.wsView), items = [], q = encodeURIComponent;
+  const comps = (await ociGet(t, '/20160918/compartments?compartmentId=' + q(t) + '&compartmentIdInSubtree=true')).filter((c) => c.lifecycleState === 'ACTIVE').map((c) => c.id);
+  for (const c of [t, ...comps]) {
+    for (const i of await ociGet(t, '/20160918/instances?compartmentId=' + q(c))) if (i.lifecycleState !== 'TERMINATED') items.push({ kind: 'instance', id: i.id, name: i.displayName });
+    for (const l of await ociGet(t, '/20170115/loadBalancers?compartmentId=' + q(c))) if (l.lifecycleState !== 'DELETED') items.push({ kind: 'lb', id: l.id, name: l.displayName });
+    for (const x of await ociGet(t, '/20160918/vcns?compartmentId=' + q(c))) if (x.lifecycleState !== 'TERMINATED') items.push({ kind: 'vcn', id: x.id, name: x.displayName, compartment: c });
+  }
+  const ns = await fetch(OCI.url + '/n', { headers: { authorization: 'Signature keyId="' + t + '/u/f"' }, signal: AbortSignal.timeout(10_000) }).then((r) => r.ok ? r.json() : '').catch(() => '');
+  if (ns) for (const c of [t, ...comps]) for (const b of await ociGet(t, '/n/' + q(ns) + '/b/?compartmentId=' + q(c))) items.push({ kind: 'bucket', id: b.name, name: b.name, ns });
+  for (const c of comps) items.push({ kind: 'compartment', id: c });
+  return items;
+}
+const inventory = (v) => (v.cloud === 'aws' ? awsInventory(v) : v.cloud === 'azure' ? azureInventory(v) : v.cloud === 'oci' ? ociInventory(v) : gcpInventory(v));
 const engineUp = async (v) => (await (await import('./workspaces.js')).engineHealth(v.space)).up;
 
 // ---------- saving what is live ----------
@@ -276,7 +296,7 @@ async function saveAwsData(v, items, dir) {
   return saved;
 }
 
-const TOOL = { aws: /^(aws|awslocal)\s/, azure: /^az\s/, gcp: /^gcloud\s/ };
+const TOOL = { aws: /^(aws|awslocal)\s/, azure: /^az\s/, gcp: /^gcloud\s/, oci: /^oci\s/ };
 const CHANGES = /\b(create|run-instances|put-|upload|mb\b|cp\b|attach|associate|authorize|add-|set-|import|deploy|update|modify|enable|subscribe|start|stop|terminate|delete|rm\b|remove|mv\b|sync|tag)/;
 /** Successful CLI commands that changed something, oldest first. Terraform is left out: it is applied again from the files. */
 const cliHistory = (ws, v) => ws.history.filter((h) => h.engine === v.space && h.code === 0 && TOOL[v.cloud].test(h.command) && CHANGES.test(h.command) && !h.as)
@@ -320,6 +340,23 @@ async function deleteLeftovers(v, log) {
   try {
     if (v.cloud === 'azure') {
       for (const g of (await azureInventory(v)).filter((i) => i.kind === 'group')) await cloud(v, ['group', 'delete', '-n', g.id, '--yes']).catch(note);
+      return;
+    }
+    if (v.cloud === 'oci') {
+      const items = await ociInventory(v);
+      for (const i of items.filter((x) => x.kind === 'instance')) await cloud(v, ['compute', 'instance', 'terminate', '--instance-id', i.id, '--force']).catch(note);
+      for (const i of items.filter((x) => x.kind === 'lb')) await cloud(v, ['lb', 'load-balancer', 'delete', '--load-balancer-id', i.id, '--force']).catch(note);
+      for (const i of items.filter((x) => x.kind === 'bucket')) {
+        const objs = await cloud(v, ['os', 'object', 'list', '--bucket-name', i.id]).catch(() => null);
+        for (const o of objs?.data || []) await cloud(v, ['os', 'object', 'delete', '--bucket-name', i.id, '--object-name', o.name, '--force']).catch(() => {});
+        await cloud(v, ['os', 'bucket', 'delete', '--bucket-name', i.id, '--force']).catch(note);
+      }
+      for (const i of items.filter((x) => x.kind === 'vcn')) {
+        const t = tenancyId(v.wsView);
+        for (const sn of await ociGet(t, '/20160918/subnets?compartmentId=' + encodeURIComponent(i.compartment) + '&vcnId=' + encodeURIComponent(i.id))) await cloud(v, ['network', 'subnet', 'delete', '--subnet-id', sn.id, '--force']).catch(() => {});
+        for (const g of await ociGet(t, '/20160918/internetGateways?compartmentId=' + encodeURIComponent(i.compartment) + '&vcnId=' + encodeURIComponent(i.id))) await cloud(v, ['network', 'internet-gateway', 'delete', '--ig-id', g.id, '--force']).catch(() => {});
+        await cloud(v, ['network', 'vcn', 'delete', '--vcn-id', i.id, '--force']).catch(note);
+      }
       return;
     }
     if (v.cloud === 'gcp') {

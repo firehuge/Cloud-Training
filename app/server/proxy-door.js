@@ -31,11 +31,18 @@ function certificate({ folder, title, names, first }) {
  * Opens the door and resolves to its port. The user name in the proxy address says whose subscription or project
  * a command may touch; handle(req, res, owner) gets it with every request. crashed(res) answers when handle fails.
  */
-export async function openDoor({ folder, title, names, first, cloud, allowed, handle, crashed }) {
+export async function openDoor({ folder, title, names, first, cloud, allowed, handle, crashed, plain = false }) {
   const inner = https.createServer(certificate({ folder, title, names, first }), (req, res) => handle(req, res, req.socket.owner).catch(() => { if (!res.headersSent) crashed(res); else res.destroy(); }));
   inner.on('secureConnection', (s) => { s.owner = s._parent?.owner; }); inner.on('tlsClientError', () => {});
   const refuse = `Cloud Simulator only connects to the simulated ${cloud} cloud.\n`;
-  const door = http.createServer((_req, res) => res.writeHead(403, { 'content-type': 'text/plain' }).end(refuse));
+  const door = http.createServer((req, res) => {
+    // floci-oci hands out http:// management endpoints for vault keys. Those requests arrive here as plain proxy requests.
+    let u = null; try { u = new URL(req.url); } catch { /* not a proxy request */ }
+    const owner = Buffer.from((req.headers['proxy-authorization'] || '').replace(/^Basic /i, ''), 'base64').toString().split(':')[0].toLowerCase();
+    if (!plain || !u || u.protocol !== 'http:' || !owner || !allowed(u.hostname.toLowerCase())) return res.writeHead(403, { 'content-type': 'text/plain' }).end(refuse);
+    req.url = u.pathname + u.search; req.headers.host = u.host;
+    Promise.resolve(handle(req, res, owner)).catch(() => { if (!res.headersSent) crashed(res); else res.destroy(); });
+  });
   door.on('connect', (req, socket, head) => {
     socket.on('error', () => socket.destroy());
     const owner = Buffer.from((req.headers['proxy-authorization'] || '').replace(/^Basic /i, ''), 'base64').toString().split(':')[0].toLowerCase(), [host, p] = req.url.toLowerCase().split(':');

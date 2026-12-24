@@ -96,7 +96,7 @@ export function checkForUpdate() {
 
 // ---------- clouds ----------
 /** The only lists a request may name. The host updater has the same list and checks it again. AWS is always part of it. */
-export const CLOUD_SETS = ['aws', 'aws,azure', 'aws,gcp', 'aws,azure,gcp'];
+export const CLOUD_SETS = ['aws', 'aws,azure', 'aws,gcp', 'aws,oci', 'aws,azure,gcp', 'aws,azure,oci', 'aws,gcp,oci', 'aws,azure,gcp,oci'];
 /** Returns the list when it is one of CLOUD_SETS and null when none was given. Anything else is refused, not repaired. */
 export function parseClouds(value) {
   if (value === undefined || value === null) return null;

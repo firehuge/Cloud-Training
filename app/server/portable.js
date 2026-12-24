@@ -8,7 +8,7 @@ import { cleanExam } from './exam.js';
 
 // Kept from the app's first name, so older exports still import.
 const FORMAT = 'cloud-packet-tracer-workspace', VERSION = 2;
-const SPACES = [...Object.keys(ENGINES), 'azure', 'gcp'];
+const SPACES = [...Object.keys(ENGINES), 'azure', 'gcp', 'oci'];
 const inSpace = (ws, space) => (Object.hasOwn(ENGINES, space) ? { ...ws, cloud: 'aws', engine: space } : { ...ws, cloud: space });
 
 /** Files of every project that has been opened, on every engine. Terraform state stays behind: it describes one account only. */
@@ -42,7 +42,7 @@ export function importWorkspace(ws, x) {
     }
   }
   const progress = {};
-  for (const [k, v] of Object.entries(obj(x.progress))) if (v === true && /^((localstack|moto):lab([1-9]|1[0-2])|azure:azure-lab[1-6]|gcp:gcp-lab[1-6])\.[a-z0-9-]{1,30}$/.test(k)) progress[k] = true;
+  for (const [k, v] of Object.entries(obj(x.progress))) if (v === true && /^((localstack|moto):lab([1-9]|1[0-2])|azure:azure-lab[1-6]|gcp:gcp-lab[1-6]|oci:oci-lab[1-6])\.[a-z0-9-]{1,30}$/.test(k)) progress[k] = true;
   const exam = cleanExam(x.exam);
   for (const [engine, p, list] of plan) {
     const dir = projectDir(inSpace(ws, engine), p);

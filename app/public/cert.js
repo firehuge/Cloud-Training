@@ -1,7 +1,7 @@
 import { esc } from './canvas.js';
 import { EXAMS, TOPICS, QUESTIONS } from './questions.js';
 import { grade, questionsFor, readiness, pickMock, mockSeconds } from './exam-core.js';
-import { AZURE_NOTES, GCP_NOTES, NOTES } from './study.js';
+import { AZURE_NOTES, GCP_NOTES, NOTES, OCI_NOTES } from './study.js';
 import { labName } from './clouds.js';
 import { ROWS, CERTS } from './crosscloud.js';
 
@@ -13,7 +13,7 @@ const CLOUDS = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', oci: 'Oracle C
 export function certPage(el, { api, guard, openLab, confirmBox }) {
   const V = { tab: store.cptCert || 'practice', exam: store.cptExam || 'clf', domain: 'all', topic: 'all', show: 'all', at: 0, picks: [], shown: null, answers: {}, mocks: [], mock: null, result: null, find: '', group: 'all' };
   if (!EXAMS[V.exam]) V.exam = 'clf';
-  const track = () => EXAMS[V.exam].cloud, examsOf = (cloud) => Object.entries(EXAMS).filter(([, e]) => e.cloud === cloud), notesOf = () => ({ aws: NOTES, azure: AZURE_NOTES, gcp: GCP_NOTES })[track()];
+  const track = () => EXAMS[V.exam].cloud, examsOf = (cloud) => Object.entries(EXAMS).filter(([, e]) => e.cloud === cloud), notesOf = () => ({ aws: NOTES, azure: AZURE_NOTES, gcp: GCP_NOTES, oci: OCI_NOTES })[track()];
   const setExam = (exam) => { V.exam = store.cptExam = exam; V.domain = V.topic = 'all'; V.result = null; restart(); };
   let timer = null;
   const pool = () => questionsFor(V.exam, V.domain).filter((q) => (V.topic === 'all' || q.topic === V.topic) && (V.show === 'all' || (V.show === 'new' ? !V.answers[q.id] : V.answers[q.id] && !V.answers[q.id].ok)));
@@ -72,7 +72,7 @@ export function certPage(el, { api, guard, openLab, confirmBox }) {
 
   function draw() {
     const inMock = !!V.mock;
-    el.innerHTML = `<div class="certHead"><h2>Cert Prep</h2><div class="seg" role="tablist">${[['practice', 'Practice'], ['notes', 'Study notes'], ['sheet', 'Cross-cloud translator']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${V.tab === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>${V.tab !== 'sheet' ? `<div class="seg" aria-label="Cloud of the exams">${[['aws', 'AWS'], ['azure', 'Azure'], ['gcp', 'Google Cloud']].map(([k, t]) => `<button data-track="${k}" aria-pressed="${track() === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>` : ''}${V.tab === 'practice' ? `<div class="seg">${examsOf(track()).map(([k, e]) => `<button data-exam="${k}" aria-pressed="${V.exam === k}" ${inMock ? 'disabled' : ''}>${e.name} ${e.code}</button>`).join('')}</div>` : ''}</div>${V.tab === 'practice' ? (V.mock ? mockView() : V.result ? resultView() : practice()) : V.tab === 'notes' ? notes() : sheet()}`;
+    el.innerHTML = `<div class="certHead"><h2>Cert Prep</h2><div class="seg" role="tablist">${[['practice', 'Practice'], ['notes', 'Study notes'], ['sheet', 'Cross-cloud translator']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${V.tab === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>${V.tab !== 'sheet' ? `<div class="seg" aria-label="Cloud of the exams">${[['aws', 'AWS'], ['azure', 'Azure'], ['gcp', 'Google Cloud'], ['oci', 'Oracle Cloud']].map(([k, t]) => `<button data-track="${k}" aria-pressed="${track() === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>` : ''}${V.tab === 'practice' ? `<div class="seg">${examsOf(track()).map(([k, e]) => `<button data-exam="${k}" aria-pressed="${V.exam === k}" ${inMock ? 'disabled' : ''}>${e.name} ${e.code}</button>`).join('')}</div>` : ''}</div>${V.tab === 'practice' ? (V.mock ? mockView() : V.result ? resultView() : practice()) : V.tab === 'notes' ? notes() : sheet()}`;
     wire();
   }
   const on = (sel, fn) => { for (const b of el.querySelectorAll(sel)) b.onclick = guard(() => fn(b)); };

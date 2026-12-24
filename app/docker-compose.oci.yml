@@ -1,0 +1,44 @@
+# Adds simulated Oracle Cloud. install.sh uses this file only after: ./install.sh --clouds aws,oci
+# By hand: docker compose -f docker-compose.yml -f docker-compose.oci.yml up -d --build
+services:
+  floci-oci:
+    # Pinned: the labs use only what was tested against this version.
+    image: floci/floci-oci:0.9.1
+    restart: unless-stopped
+    # No ports on purpose. It has no login, so only the web container can reach it, and it cannot reach the internet.
+    networks: [oci]
+    environment:
+      # These would start real containers through the Docker socket. Without it they only keep the settings.
+      FLOCI_OCI_SERVICES_COMPUTE_MOCK: "true"
+      FLOCI_OCI_SERVICES_LOADBALANCER_MOCK: "true"
+      FLOCI_OCI_SERVICES_FUNCTIONS_MOCK: "true"
+      FLOCI_OCI_SERVICES_OKE_MOCK: "true"
+      FLOCI_OCI_SERVICES_STREAMING_MOCK: "true"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/healthcheck.sh"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    mem_limit: 768m
+    pids_limit: 512
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  web:
+    build:
+      context: .
+      args:
+        INSTALL_OCI: "1"
+    image: cloud-packet-tracer-web:2.5.0-oci
+    environment:
+      OCI_ENABLED: "1"
+      OCI_ENDPOINT: http://floci-oci:4599
+    networks: [default, oci]
+    # The page is replaced only when Oracle Cloud works, so a failed start leaves the running version alone.
+    depends_on:
+      floci-oci:
+        condition: service_healthy
+
+networks:
+  oci:
+    internal: true
