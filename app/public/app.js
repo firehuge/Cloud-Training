@@ -552,8 +552,16 @@ function pinDialog() {
   });
   f.querySelector('input').focus();
 }
+function idleNote() {
+  const st = S.idle; if (!st) return '';
+  const mins = st.idleTimeoutMinutes, span = mins >= 1 ? Math.round(mins) + ' minutes' : Math.round(mins * 60) + ' seconds';
+  const state = st.suspended ? 'It is paused now: its simulated resources were saved and freed, and come back when you use it again.' : 'It is active.';
+  const text = st.enabled ? 'Idle auto-pause: after ' + span + ' without activity, this sandbox is paused to free the server. Your files, lab progress and PIN are kept, and your resources are restored automatically when you come back. ' + state : 'Idle auto-pause is turned off on this server.';
+  const btn = st.suspended ? '<button type="button" class="ghost" data-resume>Resume now</button>' : '<button type="button" class="ghost" data-pause>Pause now</button>';
+  return '<div class="idlerow"><span class="dim">' + esc(text) + '</span>' + btn + '</div>';
+}
 function workspaceDialog(first) {
-  const f = form(`<h2>${first ? 'Welcome to Cloud Simulator' : 'Your sandbox'}</h2><p>${first ? 'Build cloud networks with real Terraform and command line tools, then send packets through them. Nothing here touches a real cloud or costs money.' : `Simulated ${cloud().account} ${esc(S.info.account)}. Each sandbox has its own account, files and lab progress.`}</p>${first ? '' : `<div class="pinrow"><span>PIN: <b>${S.info.pin ? 'on' : 'off'}</b></span><button type="button" class="ghost" data-pin>${S.info.pin ? 'Change or remove' : 'Set a PIN'}</button>${S.info.pin ? '<button type="button" class="ghost" data-lock>Lock now</button>' : ''}</div>`}<label class="field"><span>Sandbox name. Use your own name, so nobody shares your account.</span><input type="text" name="n" pattern="[a-z0-9][a-z0-9\\-]{0,23}" title="1-24 lowercase letters, numbers and dashes" required value="${esc(S.ws || '')}" placeholder="for example trainee1" autocomplete="off"></label>${PIN_FIELD('PIN (optional). 4 to 8 digits, to keep others out of a new sandbox or to open one that has a PIN.')}<p class="warn" data-note role="alert"></p><div class="actions">${first ? '' : `<button type="button" class="ghost danger" data-reset>Reset ${cloud().account}</button><span class="grow"></span><button type="button" class="ghost" data-x>Cancel</button>`}<button class="primary">${first ? 'Start' : 'Open'}</button></div>`, ({ n, pin }) => {
+  const f = form(`<h2>${first ? 'Welcome to Cloud Simulator' : 'Your sandbox'}</h2><p>${first ? 'Build cloud networks with real Terraform and command line tools, then send packets through them. Nothing here touches a real cloud or costs money.' : `Simulated ${cloud().account} ${esc(S.info.account)}. Each sandbox has its own account, files and lab progress.`}</p>${first ? '' : `<div class="pinrow"><span>PIN: <b>${S.info.pin ? 'on' : 'off'}</b></span><button type="button" class="ghost" data-pin>${S.info.pin ? 'Change or remove' : 'Set a PIN'}</button>${S.info.pin ? '<button type="button" class="ghost" data-lock>Lock now</button>' : ''}</div>${idleNote()}`}<label class="field"><span>Sandbox name. Use your own name, so nobody shares your account.</span><input type="text" name="n" pattern="[a-z0-9][a-z0-9\\-]{0,23}" title="1-24 lowercase letters, numbers and dashes" required value="${esc(S.ws || '')}" placeholder="for example trainee1" autocomplete="off"></label>${PIN_FIELD('PIN (optional). 4 to 8 digits, to keep others out of a new sandbox or to open one that has a PIN.')}<p class="warn" data-note role="alert"></p><div class="actions">${first ? '' : `<button type="button" class="ghost danger" data-reset>Reset ${cloud().account}</button><span class="grow"></span><button type="button" class="ghost" data-x>Cancel</button>`}<button class="primary">${first ? 'Start' : 'Open'}</button></div>`, ({ n, pin }) => {
     if (!first && n === S.ws && !pin) { dlg.close(); return; }
     return openWorkspace(n, !first && n === S.ws ? '' : pin);
   });
@@ -561,12 +569,62 @@ function workspaceDialog(first) {
   const on = (sel, fn) => { const b = f.querySelector(sel); if (b) b.onclick = guard(fn); };
   on('[data-pin]', pinDialog);
   on('[data-lock]', async () => { await saveFile(); await api('/workspace/lock', { method: 'POST' }); location.reload(); });
+  on('[data-pause]', async () => { await saveFile(); idleShow(await api('/workspace/pause', { method: 'POST', body: {} })); dlg.close(); await refresh(); idlePoll(); });
+  on('[data-resume]', async () => { dlg.close(); await idleBack(true); });
   const r = dlg.querySelector('[data-reset]'); if (r) r.onclick = guard(async () => { dlg.close(); if (!(await confirmBox(`Start over with an empty ${cloud().account}?`, `Everything you built in ${own() ? cloud().name : S.health.engines[S.info.engine].label}, your files and your lab progress there are removed. Exam answers stay.`, 'Reset'))) return; S.files = []; await api('/workspace/reset', { method: 'POST' }); S.lab = null; S.results = {}; closeDrawer(); await boot(); });
 }
 $('wsButton').onclick = () => workspaceDialog(false);
+
+// ---------- idle auto-suspend ----------
+// A sandbox nobody uses for a while is paused: its simulated resources are saved and freed, and put back when
+// somebody comes back. The status check below is quiet on the server, so it never counts as activity.
+const idleUi = { paused: false, restoring: false, timer: null, sent: 0 };
+function idleBanner(text, resume) {
+  const b = $('idleBanner');
+  b.hidden = !text;
+  b.replaceChildren(document.createTextNode(text || ''));
+  if (resume) { const btn = document.createElement('button'); btn.className = 'ghost'; btn.id = 'idleResume'; btn.textContent = 'Resume now'; btn.onclick = () => idleBack(true); b.append(btn); }
+}
+function idleShow(st) {
+  if (!st) return;
+  S.idle = st;
+  if (st.restoring) { idleUi.restoring = true; idleBanner('Welcome back \u2014 restoring your workspace resources\u2026'); return; }
+  if (st.suspended) { idleUi.paused = true; idleBanner('This sandbox was paused because nobody used it for a while. Your files and lab progress are kept. ', true); return; }
+  const back = idleUi.paused || idleUi.restoring;
+  idleUi.paused = false; idleUi.restoring = false;
+  idleBanner('');
+  // A refresh that started while the sandbox was paused read the emptied account. Let it finish, then read again,
+  // so the canvas shows the restored resources instead of waiting for the next background refresh.
+  if (back) { toast('Welcome back \u2014 your workspace resources are restored.'); lastDrawn = ''; Promise.resolve(refreshing).catch(() => {}).then(() => refresh()); loadLabs(); }
+}
+async function idlePoll() {
+  clearTimeout(idleUi.timer);
+  if (!S.ws || !S.info || document.hidden) return;
+  try {
+    const st = await api('/workspace/idle');
+    idleShow(st);
+    idleUi.timer = setTimeout(idlePoll, st.suspended || st.restoring || st.pausing ? 1500 : 8000);
+  } catch { idleUi.timer = setTimeout(idlePoll, 8000); }
+}
+async function idleBack(force) {
+  if (!S.ws || !S.info) return;
+  const t = Date.now();
+  if (!force && t - idleUi.sent < 20_000 && !idleUi.paused) return;
+  idleUi.sent = t;
+  if (idleUi.paused || idleUi.restoring || force) idleBanner('Welcome back \u2014 restoring your workspace resources\u2026');
+  try {
+    const st = await api('/workspace/activity', { method: 'POST', body: {} });
+    if (st.restored) idleUi.paused = true;
+    idleShow({ ...st, restoring: false });
+  } catch (e) { toast(e.message); }
+  idlePoll();
+}
+for (const ev of ['pointerdown', 'keydown', 'wheel', 'touchstart']) document.addEventListener(ev, () => idleBack(false), { capture: true, passive: true });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { idleBack(idleUi.paused); idlePoll(); } });
 const boot = guard(async () => {
   const a = await api('/workspace/access'); if (!a.unlocked) return unlockDialog(a.name, boot);
   S.info = await api('/workspace'); await refreshing;
+  idlePoll(); try { idleShow(await api('/workspace/idle')); } catch { /* status is optional */ }
   // Each cloud has its own projects. Coming back to a cloud starts in its sandbox.
   if (cloudOf(S.project) !== S.info.cloud) { S.project = store.cptProject = sandbox(); S.file = 'main.tf'; S.files = []; S.lab = null; }
   S.topo = null; $('cloudOff').hidden = true; applyCloud(); canvas.known = null; canvas.auto = true; lastDrawn = ''; closeDrawer();

@@ -33,7 +33,7 @@ services:
       context: .
       args:
         INSTALL_GCP: "1"
-    image: cloud-packet-tracer-web:2.3.0-gcp
+    image: cloud-packet-tracer-web:2.4.0-gcp
     environment:
       GCP_ENABLED: "1"
       GCP_ENDPOINT: http://floci-gcp:4588

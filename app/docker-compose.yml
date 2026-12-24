@@ -32,7 +32,7 @@ services:
 
   web:
     build: .
-    image: cloud-packet-tracer-web:2.3.0
+    image: cloud-packet-tracer-web:2.4.0
     restart: unless-stopped
     ports:
       - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8088}:8088"
@@ -42,6 +42,9 @@ services:
       DEFAULT_ENGINE: ${DEFAULT_ENGINE:-localstack}
       APP_PASSWORD: ${APP_PASSWORD:-}
       TF_CONCURRENCY: ${TF_CONCURRENCY:-2}
+      # Minutes without activity before a sandbox is paused (0 = off). Resources come back when the trainee returns.
+      IDLE_TIMEOUT_MINUTES: ${IDLE_TIMEOUT_MINUTES:-30}
+      IDLE_TIMEOUT_MS: ${IDLE_TIMEOUT_MS:-}
     volumes:
       - packet-tracer-data:/data
       # The web app leaves update requests here, and the updater on the host answers with its progress.

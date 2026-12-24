@@ -28,9 +28,9 @@ export function getWorkspace(name) {
 export const isUsed = (ws) => fs.existsSync(ws.dir);
 export function saveWorkspace(ws) {
   fs.mkdirSync(ws.dir, { recursive: true });
-  const { cloud, gen, azureGen, gcpGen, engine, progress, history, exam, pin } = ws;
+  const { cloud, gen, azureGen, gcpGen, engine, progress, history, exam, pin, idle } = ws;
   const file = path.join(ws.dir, 'meta.json');
-  fs.writeFileSync(file + '.tmp', JSON.stringify({ cloud, gen, azureGen, gcpGen, engine, progress, history: history.slice(-200), exam, pin }, null, 1), { mode: 0o600 });
+  fs.writeFileSync(file + '.tmp', JSON.stringify({ cloud, gen, azureGen, gcpGen, engine, progress, history: history.slice(-200), exam, pin, ...(idle ? { idle } : {}) }, null, 1), { mode: 0o600 });
   fs.renameSync(file + '.tmp', file);
 }
 /** Where this workspace is working now: one of the AWS engines, azure or gcp. Files and progress are kept per space. */

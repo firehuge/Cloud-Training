@@ -251,6 +251,12 @@ const tfSlot = async (emit) => {
 };
 const tfRelease = () => { const next = tfQueue.shift(); if (next) next(); else tfActive--; };
 
+/** True while a console command or Terraform run of this workspace is going, or waiting for a free slot. */
+export const workspaceRunning = (name) => [...running.keys()].some((k) => k.startsWith(name + '/'));
+/** Suspend and restore share the Terraform slots, so together with the trainees they never run more than --concurrency at once. */
+export const takeSlot = (emit = () => {}) => tfSlot(emit);
+export const freeSlot = () => tfRelease();
+
 export function stop(ws, project) {
   const child = running.get(`${ws.name}/${project}`);
   child?.kill('SIGINT');

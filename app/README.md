@@ -211,7 +211,7 @@ Works for a new install and for one that is already running. Trainee data is kep
 What it adds:
 
 - One more container, [floci-az](https://github.com/floci-io/floci-az) `0.20.0`, a free Azure simulator. It has no published port, no Docker socket and no way to the internet. Only the web container can reach it.
-- A larger web image (`2.3.0-azure`) that also holds Azure CLI 2.94.1 and the `azurerm` provider 5.16.0, so `terraform init` works offline.
+- A larger web image (`2.4.0-azure`) that also holds Azure CLI 2.94.1 and the `azurerm` provider 5.16.0, so `terraform init` works offline.
 - A small gateway inside the web container. Terraform and `az` keep using real Azure host names, such as `management.azure.com`. The gateway answers those names itself, keeps every workspace in its own subscription, and refuses all other addresses. Nothing is ever sent to Microsoft.
 
 Without this option, no Azure container is started and nothing for Azure is downloaded. The Azure button on the page then shows the command above. AZ-900 and AZ-104 practice works either way, because the questions do not need a simulator.

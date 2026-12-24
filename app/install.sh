@@ -16,7 +16,7 @@ cd "$APP_DIR"
 
 TLS=1 TLS_MODE="" DOMAIN="" CERT="" KEY=""
 HTTPS_PORT="" HTTP_PORT="" HTTP_PORT_SET=0 NO_TLS_PORT=""
-PASSWORD="" PASSWORD_SET=0 CONCURRENCY="" NO_SOCK=0
+PASSWORD="" PASSWORD_SET=0 CONCURRENCY="" IDLE="" NO_SOCK=0
 CLOUDS="" KEEP=0 DEPS=auto UPDATER=1
 BUNDLE="" LOAD="" UNINSTALL=0 PURGE=0 NO_BUILD=0
 
@@ -69,6 +69,9 @@ Settings
   --password <pass>            Ask for this password in the browser (any user name works).
                                Use --password "" to remove the password.
   --concurrency <n>            Terraform runs at the same time (default 2, about 0.5 GB each).
+  --idle-timeout <minutes>     Pause a sandbox after this many minutes without activity (default 30).
+                               Its simulated resources are saved and freed, and restored when the
+                               trainee comes back. 0 turns auto-pause off. Other values: 5 to 1440.
   --no-docker-sock             Do not mount /var/run/docker.sock into LocalStack. Only running
                                Lambda functions on LocalStack stops working.
 
@@ -128,6 +131,8 @@ while [ $# -gt 0 ]; do
     --password=*)    PASSWORD="${1#*=}"; PASSWORD_SET=1; shift ;;
     --concurrency)   need_arg "$1" $#; CONCURRENCY="$2"; shift 2 ;;
     --concurrency=*) CONCURRENCY="${1#*=}"; shift ;;
+    --idle-timeout)  need_arg "$1" $#; IDLE="$2"; shift 2 ;;
+    --idle-timeout=*) IDLE="${1#*=}"; shift ;;
     --no-docker-sock) NO_SOCK=1; shift ;;
     --clouds)        need_arg "$1" $#; CLOUDS="$2"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure,gcp."; shift 2 ;;
     --clouds=*)      CLOUDS="${1#*=}"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure,gcp."; shift ;;
@@ -382,6 +387,11 @@ else
 fi
 
 if [ -n "$CONCURRENCY" ]; then [[ "$CONCURRENCY" =~ ^[1-9][0-9]*$ ]] || fail "--concurrency must be a whole number, 1 or more."; fi
+if [ -n "$IDLE" ]; then
+  [[ "$IDLE" =~ ^(0|[0-9]+)$ ]] || fail "--idle-timeout must be a whole number of minutes: 0 (off) or 5 to 1440."
+  IDLE=$((10#$IDLE))
+  if [ "$IDLE" -ne 0 ] && { [ "$IDLE" -lt 5 ] || [ "$IDLE" -gt 1440 ]; }; then fail "--idle-timeout must be a whole number of minutes: 0 (off) or 5 to 1440."; fi
+fi
 
 # ---------- certificate files ----------
 if [ "$TLS" -eq 1 ] && [ "$TLS_MODE" = custom ]; then
@@ -493,6 +503,7 @@ else
 fi
 [ "$PASSWORD_SET" -eq 0 ] || set_env APP_PASSWORD "$PASSWORD"
 [ -z "$CONCURRENCY" ] || set_env TF_CONCURRENCY "$CONCURRENCY"
+[ -z "$IDLE" ] || set_env IDLE_TIMEOUT_MINUTES "$IDLE"
 chmod 600 .env
 
 # ---------- compose files ----------
@@ -524,6 +535,7 @@ fi
   echo "DOMAIN=$DOMAIN"
   echo "CLOUDS=$CLOUDS"
   echo "UPDATER=$UPDATER"
+  echo "IDLE_TIMEOUT_MINUTES=${IDLE:-$(envget IDLE_TIMEOUT_MINUTES)}"
 } > .install-state
 
 # ---------- Caddyfile ----------
@@ -679,6 +691,8 @@ for _ in $(seq 1 "$TRIES"); do
       aws) printf '  Clouds: AWS. Add others in the Updates window of the page, or with ./install.sh --clouds aws,azure,gcp\n' ;;
       *)   printf '  Clouds: %s. Switch between them at the top of the page.\n' "$(printf '%s' "$CLOUDS" | sed 's/aws/AWS/; s/azure/Azure/; s/gcp/Google Cloud/; s/,/, /g')" ;;
     esac
+    IDLESHOW="$(envget IDLE_TIMEOUT_MINUTES)"; [ -n "$IDLESHOW" ] || IDLESHOW=30
+    if [ "$IDLESHOW" = 0 ]; then printf '  Idle auto-pause: off.\n'; else printf '  Idle auto-pause: sandboxes unused for %s minutes are paused and restored when the trainee comes back.\n' "$IDLESHOW"; fi
     printf '  The simulated AWS engines can take another minute. The dot at the top of the page turns green when they are ready.\n'
     printf '  Status and logs: docker compose %s ps   /   logs -f      Remove: ./install.sh --uninstall\n' "${COMPOSE[*]}"
     exit 0

@@ -30,6 +30,7 @@ import * as exam from './exam.js';
 import { exportWorkspace, exportZip, importWorkspace } from './portable.js';
 import { guess, hashPin, isUnlocked, lock, unlock, validPin } from './pin.js';
 import { checkForUpdate, requestUpdate, updateStatus } from './updater.js';
+import { ensureActive, idleStatus, isSuspended, jobEnd, jobStart, restoreWorkspace, startSweeper, suspendWorkspace, touch } from './idle.js';
 
 const app = express();
 app.disable('x-powered-by');
@@ -87,6 +88,42 @@ api.post('/workspace/unlock', (req, res) => {
 api.post('/workspace/lock', (req, res) => { lock(req, res, req.ws); res.json({ ok: true }); });
 // Everything below this line works on the workspace itself.
 api.use((req, _res, next) => { if (!isUnlocked(req, req.ws)) throw new UserError(`The sandbox "${req.ws.name}" is locked with a PIN.`, 423); next(); });
+
+// ---------- idle auto-suspend ----------
+let topoClear = () => {};
+// Only requests that mean somebody is using the workspace count as activity. The canvas refresh (GET /topology),
+// the Terraform state view and the status checks repeat by themselves, so they neither keep a workspace awake
+// nor wake a paused one.
+const QUIET_GET = [/^\/topology$/, /^\/workspace\/idle$/, /^\/projects\/[^/]+\/state$/];
+const quiet = (req) => req.method === 'GET' && QUIET_GET.some((re) => re.test(req.path));
+api.get('/workspace/idle', (req, res) => res.json(idleStatus(req.ws)));
+/** Somebody is there: a click, a key press or coming back to the tab. Restores a paused workspace. */
+api.post('/workspace/activity', async (req, res) => {
+  // Record the visit first, so a pause that is being prepared sees it and gives up.
+  touch(req.ws);
+  const was = isSuspended(req.ws);
+  const r = was ? await restoreWorkspace(req.ws) : null;
+  if (r?.restored) topoClear(req.ws.name);
+  res.json({ ...idleStatus(req.ws), restored: !!r?.restored });
+});
+/** Pause now, for example before leaving for the day. */
+api.post('/workspace/pause', async (req, res) => {
+  const r = await suspendWorkspace(req.ws, { force: true });
+  if (!r.suspended) throw new UserError(r.reason === 'busy' ? 'A command is still running in this sandbox. Wait for it to finish, then pause.' : r.error || 'Nothing is deployed in this sandbox, so there is nothing to pause.');
+  topoClear(req.ws.name);
+  res.json(idleStatus(req.ws));
+});
+api.post('/workspace/resume', async (req, res) => { await restoreWorkspace(req.ws); touch(req.ws); topoClear(req.ws.name); res.json(idleStatus(req.ws)); });
+api.use(async (req, res, next) => {
+  if (quiet(req) || /^\/workspace\/(pause|resume|activity)$/.test(req.path)) return next();
+  const ws = req.ws;
+  jobStart(ws.name);
+  // A long command keeps the workspace busy until it ends, and counts as activity when it ends.
+  res.once('close', () => { jobEnd(ws.name); touch(ws); });
+  try { const r = await ensureActive(ws); if (r?.restored) topoClear(ws.name); } catch (e) { return next(e); }
+  touch(ws);
+  next();
+});
 /** Sets, changes or removes the PIN. create: true is the first visit, and must not take over someone's workspace. */
 api.post('/workspace/pin', (req, res) => {
   const { pin = '', current, create } = req.body || {}, ws = req.ws;
@@ -110,7 +147,7 @@ api.post('/workspace/cloud', (req, res) => {
   if (!ENABLED_CLOUDS.includes(req.body.cloud)) throw new UserError(howToEnable(req.body.cloud));
   req.ws.cloud = req.body.cloud; saveWorkspace(req.ws); topo.delete(req.ws.name); res.json(info(req.ws));
 });
-api.post('/workspace/reset', (req, res) => { resetWorkspace(req.ws); topo.delete(req.ws.name); res.json(info(req.ws)); });
+api.post('/workspace/reset', (req, res) => { if (req.ws.idle) { req.ws.idle.suspended = false; } fs.rmSync(path.join(req.ws.dir, 'suspended'), { recursive: true, force: true }); resetWorkspace(req.ws); topo.delete(req.ws.name); res.json(info(req.ws)); });
 
 api.get('/workspace/export', (req, res) => {
   const zip = req.query.type === 'zip', name = `cloud-simulator-${req.ws.name}-${new Date().toISOString().slice(0, 10)}.${zip ? 'zip' : 'json'}`;
@@ -312,5 +349,7 @@ ensureData();
 await startGateways();
 if (AZURE_ENABLED) await startAzureGateway();
 if (GCP_ENABLED) await startGcpGateway();
+topoClear = (name) => topo.delete(name);
+startSweeper();
 const server = app.listen(PORT, HOST, () => console.log(`Cloud Simulator on http://${HOST}:${PORT} (data in ${DATA_DIR})`));
 for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 8000).unref(); });

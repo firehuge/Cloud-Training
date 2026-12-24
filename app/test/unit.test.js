@@ -434,3 +434,143 @@ test('Terraform file functions stay in the project folder', () => {
   for (const bad of ['file("/data/ws/ann/meta.json")', 'filebase64("../lab1/main.tf")', 'templatefile("${path.module}/../x.txt", {})', 'fileexists( "~/x")', 'fileset("/data", "*")']) assert.throws(() => checkFile('main.tf', `locals {\n  x = ${bad}\n}`), /project folder/, bad);
   for (const good of ['file("hello.txt")', 'file("${path.module}/hello.txt")', '"/data/file"', 'file(var.name)']) checkFile('main.tf', `locals {\n  x = ${good}\n}`);
 });
+
+// ---------- idle auto-suspend ----------
+const idle = await import('../server/idle.js');
+const { getWorkspace, saveWorkspace } = await import('../server/workspaces.js');
+const { DATA_DIR } = await import('../server/config.js');
+const { hashPin: hashPinForIdle } = await import('../server/pin.js');
+const idleDir = (name) => path.join(DATA_DIR, 'ws', name);
+
+test('idle timeout: 30 minutes by default, 0 turns it off, bad values fall back, IDLE_TIMEOUT_MS is for tests', () => {
+  const min = 60_000;
+  assert.equal(idle.idleTimeoutMs({}), 30 * min);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MINUTES: '' }), 30 * min);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MINUTES: '0' }), 0);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MINUTES: '5' }), 5 * min);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MINUTES: '45' }), 45 * min);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MINUTES: '1440' }), 1440 * min);
+  for (const bad of ['1', '4', '1441', '-5', '2.5', 'abc', '30m', '1e3x']) assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MINUTES: bad }), 30 * min, bad);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MS: '2000' }), 2000);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MS: '0' }), 0);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MS: '1500', IDLE_TIMEOUT_MINUTES: '30' }), 1500);
+  assert.equal(idle.idleTimeoutMs({ IDLE_TIMEOUT_MS: '-1' }), 30 * min);
+});
+
+test('idle timeout option in install.sh: 0 or 5 to 1440, kept in .env, .install-state and Compose', () => {
+  const sh = fs.readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
+  assert.match(sh, /--idle-timeout\)/);
+  assert.match(sh, /set_env IDLE_TIMEOUT_MINUTES "\$IDLE"/);
+  assert.match(sh, /echo "IDLE_TIMEOUT_MINUTES=/);
+  assert.match(fs.readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8'), /IDLE_TIMEOUT_MINUTES: \$\{IDLE_TIMEOUT_MINUTES:-30\}/);
+  const block = sh.slice(sh.indexOf('if [ -n "$IDLE" ]; then'), sh.indexOf('# ---------- certificate files ----------'));
+  const script = 'fail() { echo "$*" >&2; exit 3; }\nIDLE="$1"\n' + block + '\necho "$IDLE"';
+  const run = (v) => spawnSync('bash', ['-c', script, 'x', v]);
+  for (const ok of ['0', '5', '30', '1440', '030']) assert.equal(run(ok).status, 0, ok);
+  for (const bad of ['1', '4', '1441', '-1', 'abc', '2.5', '5m', '00x', '0x10']) assert.equal(run(bad).status, 3, bad);
+  assert.equal(run('030').stdout.toString().trim(), '30');
+});
+
+test('replayed CLI commands are split like the console does, without a shell', () => {
+  assert.deepEqual(idle.splitArgs("aws s3api put-bucket-tagging --bucket b --tagging 'TagSet=[{Key=a,Value=b c}]'"), ['aws', 's3api', 'put-bucket-tagging', '--bucket', 'b', '--tagging', 'TagSet=[{Key=a,Value=b c}]']);
+  assert.deepEqual(idle.splitArgs('aws sqs create-queue --queue-name "my queue"'), ['aws', 'sqs', 'create-queue', '--queue-name', 'my queue']);
+});
+
+test('a paused workspace stays paused across restarts, keeps its PIN, and status says so', () => {
+  const ws = getWorkspace('idle-unit');
+  ws.pin = hashPinForIdle('4321');
+  saveWorkspace(ws);
+  const pin = JSON.stringify(ws.pin);
+  fs.mkdirSync(path.join(idleDir('idle-unit'), 'suspended'), { recursive: true });
+  fs.writeFileSync(path.join(idleDir('idle-unit'), 'suspended', 'suspended.json'), JSON.stringify({ version: 1, status: 'suspended', suspendedAt: '2026-12-24T20:00:00.000Z', summary: { clouds: ['localstack'], resources: 3 }, spaces: [] }));
+  assert.equal(idle.isSuspended(ws), true);
+  const st = idle.idleStatus(ws);
+  assert.equal(st.suspended, true); assert.equal(st.suspendedAt, '2026-12-24T20:00:00.000Z'); assert.equal(st.summary.resources, 3);
+  assert.equal(JSON.stringify(ws.pin), pin);
+  ws.idle = { suspended: true, suspendedAt: st.suspendedAt, lastActiveAt: 1 };
+  saveWorkspace(ws);
+  const meta = JSON.parse(fs.readFileSync(path.join(idleDir('idle-unit'), 'meta.json'), 'utf8'));
+  assert.equal(meta.idle.suspended, true); assert.equal(JSON.stringify(meta.pin), pin);
+  fs.rmSync(idleDir('idle-unit'), { recursive: true, force: true });
+});
+
+test('idle sweep: skips active, busy and empty workspaces', async () => {
+  const t0 = Date.now();
+  const mk = (name, ago) => { const ws = getWorkspace(name); ws.idle = { lastActiveAt: t0 - ago }; saveWorkspace(ws); return ws; };
+  const active = mk('idle-active', 0), empty = mk('idle-empty', 60 * 60_000), busyWs = mk('idle-busy', 60 * 60_000);
+  assert.equal(idle.IDLE_TIMEOUT_MS, 30 * 60_000);
+  idle.jobStart('idle-busy');
+  const done = await idle.sweep(t0);
+  idle.jobEnd('idle-busy');
+  assert.deepEqual(done, []);
+  assert.ok(!idle.isSuspended(active) && !idle.isSuspended(empty) && !idle.isSuspended(busyWs));
+  assert.equal(fs.existsSync(path.join(idleDir('idle-empty'), 'suspended')), false);
+  const fresh = getWorkspace('idle-fresh'); saveWorkspace(fresh);
+  await idle.sweep(t0);
+  assert.ok(fresh.idle.lastActiveAt >= t0);
+  for (const n of ['idle-active', 'idle-empty', 'idle-busy', 'idle-fresh']) fs.rmSync(idleDir(n), { recursive: true, force: true });
+});
+
+test('restoring is deduplicated: concurrent restore and activity requests share one restore', async () => {
+  const ws = getWorkspace('idle-dedupe');
+  ws.idle = { suspended: true, suspendedAt: new Date().toISOString() };
+  saveWorkspace(ws);
+  fs.mkdirSync(path.join(idleDir('idle-dedupe'), 'suspended'), { recursive: true });
+  fs.writeFileSync(path.join(idleDir('idle-dedupe'), 'suspended', 'suspended.json'), JSON.stringify({ version: 1, status: 'suspended', suspendedAt: ws.idle.suspendedAt, spaces: [] }));
+  const results = await Promise.all([idle.restoreWorkspace(ws), idle.ensureActive(ws), idle.restoreWorkspace(ws), idle.ensureActive(ws)]);
+  assert.equal(results.filter((r) => r?.restored).length, 1, JSON.stringify(results));
+  assert.equal(idle.isSuspended(ws), false);
+  assert.equal(fs.existsSync(path.join(idleDir('idle-dedupe'), 'suspended', 'suspended.json')), false);
+  assert.equal(idle.idleStatus(ws).suspended, false);
+  fs.rmSync(idleDir('idle-dedupe'), { recursive: true, force: true });
+});
+
+test('pausing twice is harmless, and an empty workspace is not paused', async () => {
+  const ws = getWorkspace('idle-twice');
+  saveWorkspace(ws);
+  const first = await idle.suspendWorkspace(ws);
+  assert.equal(first.suspended, false); assert.equal(first.reason, 'nothing to free');
+  ws.idle = { suspended: true };
+  const again = await idle.suspendWorkspace(ws, { force: true });
+  assert.equal(again.already, true);
+  fs.rmSync(idleDir('idle-twice'), { recursive: true, force: true });
+});
+
+test('idle suspend and restore handle AWS, Azure and GCP project folders and snapshots', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-idle-unit-'));
+  const stub = "// Pretend LocalStack, floci-az and floci-gcp for the idle-suspend test, plus stub \"terraform\" and \"aws\" commands.\n// State lives in STATE (a JSON file) per simulated account / subscription / project.\nimport fs from 'node:fs';\nimport http from 'node:http';\n\nconst STATE = new URL('./state.json', import.meta.url).pathname;\nconst load = () => { try { return JSON.parse(fs.readFileSync(STATE, 'utf8')); } catch { return {}; } };\nconst save = (s) => { fs.writeFileSync(STATE + '.tmp', JSON.stringify(s)); fs.renameSync(STATE + '.tmp', STATE); };\nconst acct = (s, k) => (s[k] ||= { vpcs: [], buckets: [], groups: [], networks: [] });\nconst sleep = (ms) => new Promise((r) => setTimeout(r, ms));\n\nconst mode = process.argv[2];\nif (mode === 'serve') {\n  const srv = http.createServer(async (req, res) => {\n    const chunks = []; for await (const c of req) chunks.push(c);\n    const body = Buffer.concat(chunks).toString('utf8');\n    const url = new URL(req.url, 'http://x');\n    const xml = (s) => { res.setHeader('content-type', 'text/xml'); res.end(s); };\n    const json = (o, code = 200) => { res.statusCode = code; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(o)); };\n    if (url.pathname === '/_localstack/health' || url.pathname === '/health' || url.pathname === '/moto-api/config') return json({ version: 'stub', status: 'ok' });\n    const s = load();\n    // Azure ARM\n    let m = /^\\/subscriptions\\/([^/]+)\\/(.*)$/.exec(url.pathname);\n    if (m) {\n      const a = acct(s, 'az:' + m[1]);\n      if (req.method === 'DELETE') { const g = /^resourceGroups\\/([^/?]+)/i.exec(m[2]); if (g) a.groups = a.groups.filter((x) => x !== g[1]); save(s); return json({}); }\n      if (/^resourceGroups$/i.test(m[2].split('?')[0])) return json({ value: a.groups.map((name) => ({ name })) });\n      return json({ value: [] });\n    }\n    // GCP\n    m = /^\\/compute\\/v1\\/projects\\/([^/]+)\\/global\\/networks$/.exec(url.pathname);\n    if (m) return json({ items: acct(s, 'gcp:' + m[1]).networks.map((name) => ({ name })) });\n    m = /^\\/(compute|storage|dns|v1)\\//.exec(url.pathname);\n    if (m) return json({ items: [], managedZones: [], accounts: [] });\n    // AWS\n    const key = /Credential=([^/,]+)/.exec(req.headers.authorization || '')?.[1] || 'anon';\n    const a = acct(s, 'aws:' + key);\n    const target = req.headers['x-amz-target'] || '';\n    if (target) {\n      if (/ListTables/.test(target)) return json({ TableNames: [] });\n      if (/ListQueues/.test(target)) return json({ QueueUrls: [] });\n      if (/DescribeLogGroups/.test(target)) return json({ logGroups: [] });\n      return json({});\n    }\n    if (url.pathname.startsWith('/2015-03-31/functions')) return json({ Functions: [] });\n    if (url.pathname.startsWith('/2013-04-01/hostedzone')) return xml('<ListHostedZonesResponse xmlns=\"https://route53.amazonaws.com/doc/2013-04-01/\"><HostedZones></HostedZones><IsTruncated>false</IsTruncated><MaxItems>100</MaxItems></ListHostedZonesResponse>');\n    const form = new URLSearchParams(body);\n    const action = form.get('Action') || url.searchParams.get('Action');\n    if (action) {\n      const wrap = (name, inner) => xml('<' + name + 'Response xmlns=\"http://x\"><' + name + 'Result>' + inner + '</' + name + 'Result><ResponseMetadata><RequestId>r</RequestId></ResponseMetadata></' + name + 'Response>');\n      if (action === 'DescribeVpcs') return xml('<DescribeVpcsResponse xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>r</requestId><vpcSet>' + a.vpcs.map((v) => '<item><vpcId>' + v.id + '</vpcId><state>available</state><cidrBlock>' + v.cidr + '</cidrBlock><isDefault>false</isDefault><tagSet><item><key>Name</key><value>' + v.name + '</value></item></tagSet></item>').join('') + '</vpcSet></DescribeVpcsResponse>');\n      if (action.startsWith('Describe')) { const n = action; return xml('<' + n + 'Response xmlns=\"http://ec2.amazonaws.com/doc/2016-11-15/\"><requestId>r</requestId></' + n + 'Response>'); }\n      if (action === 'DeleteVpc') { const id = form.get('VpcId'); a.vpcs = a.vpcs.filter((v) => v.id !== id); save(s); return xml('<DeleteVpcResponse><return>true</return></DeleteVpcResponse>'); }\n      if (action === 'GetAccountAuthorizationDetails') return wrap(action, '<UserDetailList/><RoleDetailList/><GroupDetailList/><Policies/><IsTruncated>false</IsTruncated>');\n      if (action === 'ListRoles') return wrap(action, '<Roles/><IsTruncated>false</IsTruncated>');\n      if (action === 'ListUsers') return wrap(action, '<Users/><IsTruncated>false</IsTruncated>');\n      if (action === 'ListTopics') return wrap(action, '<Topics/>');\n      if (action === 'ListSubscriptions') return wrap(action, '<Subscriptions/>');\n      if (action === 'ListCertificates') return json({ CertificateSummaryList: [] });\n      return wrap(action, '');\n    }\n    // S3\n    if (req.method === 'GET' && url.pathname === '/') return xml('<?xml version=\"1.0\" encoding=\"UTF-8\"?><ListAllMyBucketsResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Owner><ID>o</ID></Owner><Buckets>' + a.buckets.map((b) => '<Bucket><Name>' + b + '</Name><CreationDate>2026-01-01T00:00:00.000Z</CreationDate></Bucket>').join('') + '</Buckets></ListAllMyBucketsResult>');\n    const b = /^\\/([^/?]+)/.exec(url.pathname)?.[1];\n    if (b && req.method === 'DELETE') { a.buckets = a.buckets.filter((x) => x !== b); save(s); res.statusCode = 204; return res.end(); }\n    if (b && req.method === 'GET') {\n      if (url.searchParams.has('versions')) return xml('<ListVersionsResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>' + b + '</Name><IsTruncated>false</IsTruncated></ListVersionsResult>');\n      if (url.searchParams.has('tagging')) { res.statusCode = 404; return xml('<Error><Code>NoSuchTagSet</Code></Error>'); }\n      return xml('<ListBucketResult xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\"><Name>' + b + '</Name><IsTruncated>false</IsTruncated><KeyCount>0</KeyCount></ListBucketResult>');\n    }\n    res.statusCode = 404; xml('<Error><Code>NoSuchThing</Code><Message>' + req.method + ' ' + req.url + '</Message></Error>');\n  });\n  srv.listen(Number(process.env.STUB_PORT || 0), '127.0.0.1', () => { if (process.env.STUB_PORT_FILE) fs.writeFileSync(process.env.STUB_PORT_FILE, String(srv.address().port)); });\n} else if (mode === 'terraform') {\n  const args = process.argv.slice(3), cmd = args[0], cwd = process.cwd();\n  const key = process.env.AWS_ACCESS_KEY_ID ? 'aws:' + process.env.AWS_ACCESS_KEY_ID : process.env.ARM_SUBSCRIPTION_ID ? 'az:' + process.env.ARM_SUBSCRIPTION_ID : 'gcp:' + (process.env.GOOGLE_PROJECT || '');\n  const cloud = key.split(':')[0];\n  const stateFile = cwd + '/terraform.tfstate';\n  const readState = () => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return null; } };\n  const count = (st) => (st?.resources || []).filter((r) => r.mode !== 'data').reduce((n, r) => n + (r.instances || []).length, 0);\n  if (cmd === 'init') { fs.mkdirSync(cwd + '/.terraform', { recursive: true }); console.log('Terraform has been successfully initialized!'); process.exit(0); }\n  if (cmd === 'apply') {\n    if (process.env.STUB_APPLY_MS) await sleep(Number(process.env.STUB_APPLY_MS));\n    const s = load(), a = acct(s, key);\n    if (cloud === 'aws') { if (!a.vpcs.some((v) => v.name === 'sandbox-vpc')) a.vpcs.push({ id: 'vpc-' + Math.random().toString(16).slice(2, 10), name: 'sandbox-vpc', cidr: '10.50.0.0/16' }); }\n    if (cloud === 'az' && !a.groups.includes('rg-sandbox')) a.groups.push('rg-sandbox');\n    if (cloud === 'gcp' && !a.networks.includes('sandbox-net')) a.networks.push('sandbox-net');\n    save(s);\n    const id = cloud === 'aws' ? a.vpcs.find((v) => v.name === 'sandbox-vpc').id : 'x';\n    const type = { aws: 'aws_vpc', az: 'azurerm_resource_group', gcp: 'google_compute_network' }[cloud];\n    fs.writeFileSync(stateFile, JSON.stringify({ version: 4, terraform_version: '1.9.8', resources: [{ mode: 'managed', type, name: 'sandbox', instances: [{ attributes: { id, tags: { Name: 'sandbox-vpc' } } }] }] }));\n    console.log('Apply complete! Resources: 1 added, 0 changed, 0 destroyed.');\n    process.exit(0);\n  }\n  if (cmd === 'destroy') {\n    const s = load(), a = acct(s, key);\n    if (cloud === 'aws') a.vpcs = a.vpcs.filter((v) => v.name !== 'sandbox-vpc');\n    if (cloud === 'az') a.groups = [];\n    if (cloud === 'gcp') a.networks = [];\n    save(s);\n    fs.writeFileSync(stateFile, JSON.stringify({ version: 4, resources: [] }));\n    console.log('Destroy complete! Resources: 1 destroyed.');\n    process.exit(0);\n  }\n  if (cmd === 'plan') {\n    const s = load(), a = acct(s, key), st = readState();\n    const live = cloud === 'aws' ? a.vpcs.some((v) => v.name === 'sandbox-vpc') : true;\n    if (count(st) > 0 && live) { console.log('No changes. Your infrastructure matches the configuration.'); process.exit(0); }\n    console.log('Plan: 1 to add'); process.exit(args.includes('-detailed-exitcode') ? 2 : 0);\n  }\n  process.exit(0);\n} else if (mode === 'aws') {\n  const args = process.argv.slice(3);\n  const key = 'aws:' + (process.env.AWS_ACCESS_KEY_ID || 'anon');\n  const s = load(), a = acct(s, key);\n  const j = args.join(' ');\n  let m;\n  if ((m = /^s3 mb s3:\\/\\/(\\S+)/.exec(j))) { if (!a.buckets.includes(m[1])) a.buckets.push(m[1]); save(s); console.log('make_bucket: ' + m[1]); process.exit(0); }\n  if ((m = /^s3 rb s3:\\/\\/(\\S+)/.exec(j))) { a.buckets = a.buckets.filter((x) => x !== m[1]); save(s); process.exit(0); }\n  if (/^ec2 delete-vpc/.test(j)) { const id = args[args.indexOf('--vpc-id') + 1]; a.vpcs = a.vpcs.filter((v) => v.id !== id); save(s); process.exit(0); }\n  console.log('{}');\n  process.exit(0);\n}\n";
+  fs.writeFileSync(path.join(dir, 'cloud.mjs'), stub);
+  for (const t of ['terraform', 'aws', 'az', 'gcloud']) fs.writeFileSync(path.join(dir, t), '#!/bin/sh\nexec "' + process.execPath + '" "' + path.join(dir, 'cloud.mjs') + '" ' + (t === 'terraform' ? 'terraform' : 'aws') + ' "$@"\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'child.mjs'), "import fs from 'node:fs';\nimport path from 'node:path';\nimport { spawnSync } from 'node:child_process';\nconst APP = process.env.APP;\nconst idle = await import(APP + '/server/idle.js');\nconst { getWorkspace, saveWorkspace } = await import(APP + '/server/workspaces.js');\nconst { hashPin } = await import(APP + '/server/pin.js');\nconst runner = await import(APP + '/server/runner.js');\nconst out = {};\nconst cloudState = () => JSON.parse(fs.readFileSync(path.join(process.env.STUBDIR, 'state.json'), 'utf8'));\nfor (const c of [{ cloud: 'aws', space: 'localstack', project: 'sandbox', key: 'aws:', live: (a) => a.vpcs.length }, { cloud: 'azure', space: 'azure', project: 'azure-sandbox', key: 'az:', live: (a) => a.groups.length }, { cloud: 'gcp', space: 'gcp', project: 'gcp-sandbox', key: 'gcp:', live: (a) => a.networks.length }]) {\n  const ws = getWorkspace('idle-clouds-' + c.cloud);\n  ws.cloud = c.cloud; ws.pin = hashPin('1357'); ws.progress = { [c.space + ':x.y']: true };\n  saveWorkspace(ws);\n  const dir = path.join(ws.dir, c.space + '-0', c.project);\n  fs.mkdirSync(dir, { recursive: true });\n  fs.writeFileSync(path.join(dir, 'main.tf'), '# learner file\\n');\n  fs.writeFileSync(path.join(dir, 'notes.md'), 'keep ' + c.cloud);\n  spawnSync(path.join(process.env.STUBDIR, 'terraform'), ['apply', '-auto-approve'], { cwd: dir, env: await runner.childEnv(ws) });\n  const mine = (s) => Object.entries(s).filter(([k]) => k.startsWith(c.key)).reduce((n, [, a]) => n + c.live(a), 0);\n  const deployed = mine(cloudState());\n  const sus = await idle.suspendWorkspace(ws, { force: true });\n  const manifest = JSON.parse(fs.readFileSync(path.join(ws.dir, 'suspended', 'suspended.json'), 'utf8'));\n  const r = { deployed, suspended: sus.suspended, clouds: sus.summary?.clouds, spaces: manifest.spaces.map((s) => s.space), projects: manifest.spaces.flatMap((s) => s.terraform.map((t) => t.project)),\n    snapshot: fs.existsSync(path.join(ws.dir, 'suspended', 'state', c.space, c.project, 'terraform.tfstate')), liveAfterSuspend: mine(cloudState()), paused: idle.isSuspended(ws) };\n  const res = await idle.restoreWorkspace(ws);\n  Object.assign(r, { restored: res.restored, warnings: res.warnings, liveAfterRestore: mine(cloudState()), pausedAfter: idle.isSuspended(ws), snapshotGone: !fs.existsSync(path.join(ws.dir, 'suspended')),\n    notes: fs.readFileSync(path.join(dir, 'notes.md'), 'utf8'), main: fs.readFileSync(path.join(dir, 'main.tf'), 'utf8'), pin: !!ws.pin, progress: ws.progress[c.space + ':x.y'] === true,\n    stateResources: JSON.parse(fs.readFileSync(path.join(dir, 'terraform.tfstate'), 'utf8')).resources.length });\n  out[c.cloud] = r;\n}\nconsole.log(JSON.stringify(out));\n");
+  const { spawn } = await import('node:child_process');
+  const cloud = spawn(process.execPath, [path.join(dir, 'cloud.mjs'), 'serve'], { env: { ...process.env, STUB_PORT_FILE: path.join(dir, 'port') }, stdio: 'ignore' });
+  try {
+    for (let i = 0; i < 100 && !fs.existsSync(path.join(dir, 'port')); i++) await new Promise((r) => setTimeout(r, 50));
+    const url = 'http://127.0.0.1:' + fs.readFileSync(path.join(dir, 'port'), 'utf8');
+    const env = { ...process.env, APP: path.resolve(import.meta.dirname, '..'), STUBDIR: dir, DATA_DIR: path.join(dir, 'data'), ENABLED_CLOUDS: 'aws,azure,gcp',
+      LOCALSTACK_URL: url, MOTO_URL: url, AZURE_ENDPOINT: url, GCP_ENDPOINT: url, TF_BIN: path.join(dir, 'terraform'), AWS_BIN: path.join(dir, 'aws'), AZ_BIN: path.join(dir, 'az'), GCLOUD_BIN: path.join(dir, 'gcloud') };
+    const run = spawnSync(process.execPath, [path.join(dir, 'child.mjs')], { env, encoding: 'utf8', timeout: 120_000 });
+    assert.equal(run.status, 0, run.stderr);
+    const out = JSON.parse(run.stdout.trim().split('\n').pop());
+    for (const [cloudName, space, project] of [['aws', 'localstack', 'sandbox'], ['azure', 'azure', 'azure-sandbox'], ['gcp', 'gcp', 'gcp-sandbox']]) {
+      const r = out[cloudName];
+      assert.equal(r.deployed, 1, cloudName + ' deployed: ' + JSON.stringify(r));
+      assert.equal(r.suspended, true, cloudName);
+      assert.deepEqual(r.clouds, [space], cloudName);
+      assert.deepEqual(r.spaces, [space], cloudName);
+      assert.deepEqual(r.projects, [project], cloudName);
+      assert.equal(r.snapshot, true, cloudName + ' state snapshot');
+      assert.equal(r.liveAfterSuspend, 0, cloudName + ' live resources removed');
+      assert.equal(r.paused, true, cloudName);
+      assert.equal(r.restored, true, cloudName + ' ' + JSON.stringify(r.warnings));
+      assert.equal(r.liveAfterRestore, 1, cloudName + ' live resources restored');
+      assert.equal(r.pausedAfter, false, cloudName);
+      assert.equal(r.snapshotGone, true, cloudName);
+      assert.equal(r.notes, 'keep ' + cloudName);
+      assert.equal(r.main, '# learner file\n');
+      assert.equal(r.pin, true, cloudName);
+      assert.equal(r.progress, true, cloudName);
+      assert.equal(r.stateResources, 1, cloudName);
+    }
+  } finally { cloud.kill('SIGKILL'); fs.rmSync(dir, { recursive: true, force: true }); }
+});
