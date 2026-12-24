@@ -94,6 +94,6 @@ export const LABS = [
 
 /** Fills {{account}} and {{out:name}} so the commands can be pasted as they are. */
 export function render(lab, account, outputs) {
-  const fill = (s) => s?.replaceAll('{{account}}', account).replace(/\{\{out:(\w+)\}\}/g, (_, k) => outputs[k]?.value ?? `<${k}>`);
+  const fill = (s) => s?.replaceAll('{{account}}', account).replaceAll('{{short}}', account.slice(0, 8)).replace(/\{\{out:(\w+)\}\}/g, (_, k) => outputs[k]?.value ?? `<${k}>`);
   return { ...lab, steps: lab.steps.map(({ check, ...s }) => ({ ...s, cmds: s.cmds?.map(fill), url: fill(s.url), ...(s.iam ? { iam: { ...s.iam, resource: fill(s.iam.resource) } } : {}) })) };
 }

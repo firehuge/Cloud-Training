@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
-# Cloud Simulator installer for a new server (Ubuntu, Debian, RHEL, Rocky Linux and similar).
+# Cloud Simulator installer for a new server (Ubuntu, Debian, Fedora, RHEL, Rocky Linux and AlmaLinux).
 #
 #   ./install.sh                     HTTPS on port 443 with Caddy's automatic internal certificate
 #   ./install.sh --help              every option and more examples
 #
 # It writes .env and Caddyfile in this folder, starts the Docker Compose stack, and checks
-# that the web page answers. Run it again at any time to change settings or update.
+# that the web page answers. Run as root, it first installs Docker and anything else that is missing.
+# Run it again at any time to change settings or update.
 # The older deploy-ubuntu.sh script (plain HTTP on port 8088) is separate and not changed.
 set -euo pipefail
+umask 022   # the containers read these files as another user
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$APP_DIR"
@@ -15,12 +17,16 @@ cd "$APP_DIR"
 TLS=1 TLS_MODE="" DOMAIN="" CERT="" KEY=""
 HTTPS_PORT="" HTTP_PORT="" HTTP_PORT_SET=0 NO_TLS_PORT=""
 PASSWORD="" PASSWORD_SET=0 CONCURRENCY="" NO_SOCK=0
+CLOUDS="" KEEP=0 DEPS=auto UPDATER=1
 BUNDLE="" LOAD="" UNINSTALL=0 PURGE=0 NO_BUILD=0
 
 say()  { printf '\n==> %s\n' "$*"; }
 note() { printf '    %s\n' "$*"; }
 warn() { printf '\nWARNING: %s\n' "$*" >&2; }
 fail() { printf '\nERROR: %s\n' "$*" >&2; exit 1; }
+
+# shellcheck source=lib/host-setup.sh
+. "$APP_DIR/lib/host-setup.sh"
 
 usage() {
   cat <<'EOF'
@@ -33,6 +39,12 @@ HTTP on port 80 to HTTPS. Caddy makes its own internal certificate, so no intern
 is needed once the container images are on the server. Browsers show a certificate
 warning for that internal certificate until you trust Caddy's root certificate or
 use your own certificate.
+
+Clouds
+  --clouds <list>              Which clouds to simulate: aws (default) or aws,azure. Azure adds one small
+                               container and a larger web image (Azure CLI and Terraform provider).
+                               The choice is remembered. --clouds aws turns Azure off again.
+  --all-clouds                 Every cloud this version supports. Same as --clouds aws,azure today.
 
 TLS modes
   (default)                    Internal certificate from Caddy (tls internal), for a LAN or
@@ -59,6 +71,16 @@ Settings
   --no-docker-sock             Do not mount /var/run/docker.sock into LocalStack. Only running
                                Lambda functions on LocalStack stops working.
 
+Server setup
+  --install-deps               Install Docker, Compose and other missing tools first (Ubuntu, Debian, Fedora,
+                               RHEL, Rocky Linux, AlmaLinux). This is automatic when you run it as root.
+  --no-install-deps            Never install packages. Stop when something is missing.
+  --keep-settings              Start from the choices of the last run: certificate, host name, ports.
+                               Options you add still win. Updates use this.
+  --no-build                   Start the container images that are already on this server, without building.
+  --no-updater                 Do not install the service behind Install update in the web page.
+                               It is installed when you run this as root on a system with systemd.
+
 Air-gapped / restricted networks
   --bundle <out.tar.gz>        On an internet-connected computer: build and download every
                                image, then save the images and this folder into one file.
@@ -71,12 +93,13 @@ Remove
 
 Examples
   ./install.sh
+  ./install.sh --clouds aws,azure
   ./install.sh --domain cloudsim.corp.local --password 'choose-a-password'
   ./install.sh --cert /etc/pki/cloudsim.crt --key /etc/pki/cloudsim.key --no-docker-sock
   ./install.sh --domain cloudsim.example.com --letsencrypt
   ./install.sh --https-port 8443                 (ports 80 and 443 are used by something else)
   ./install.sh --no-tls --port 8088
-  ./install.sh --bundle cloud-simulator-bundle.tar.gz
+  ./install.sh --bundle cloud-simulator-bundle.tar.gz              (add --clouds aws,azure to include Azure)
   ./install.sh --load cloud-simulator-bundle.tar.gz --password 'choose-a-password'
   ./install.sh --uninstall
 EOF
@@ -105,6 +128,14 @@ while [ $# -gt 0 ]; do
     --concurrency)   need_arg "$1" $#; CONCURRENCY="$2"; shift 2 ;;
     --concurrency=*) CONCURRENCY="${1#*=}"; shift ;;
     --no-docker-sock) NO_SOCK=1; shift ;;
+    --clouds)        need_arg "$1" $#; CLOUDS="$2"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure."; shift 2 ;;
+    --clouds=*)      CLOUDS="${1#*=}"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure."; shift ;;
+    --all-clouds)    CLOUDS="aws,azure"; shift ;;
+    --install-deps)  DEPS=yes; shift ;;
+    --no-install-deps) DEPS=no; shift ;;
+    --keep-settings) KEEP=1; shift ;;
+    --no-build)      NO_BUILD=1; shift ;;
+    --no-updater)    UPDATER=0; shift ;;
     --bundle)        need_arg "$1" $#; BUNDLE="$2"; shift 2 ;;
     --bundle=*)      BUNDLE="${1#*=}"; shift ;;
     --load)          need_arg "$1" $#; LOAD="$2"; shift 2 ;;
@@ -132,31 +163,70 @@ envget() { # last value of KEY in .env, without surrounding quotes
   printf '%s' "$v"
 }
 
-# ---------- prerequisites ----------
-check_docker() {
-  command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Install Docker Engine with the Compose plugin first: https://docs.docker.com/engine/install/"
-  docker info >/dev/null 2>&1 || fail "Cannot talk to Docker. Is the Docker service running (sudo systemctl enable --now docker)? If it is, add your user to the docker group: sudo usermod -aG docker \"$USER\" and log in again."
-  docker compose version >/dev/null 2>&1 || fail "The Docker Compose plugin (v2.24 or newer) is missing. Install docker-compose-plugin."
-  local v major minor
-  v="$(docker compose version --short 2>/dev/null | sed 's/^v//')"
-  major="${v%%.*}"; minor="${v#*.}"; minor="${minor%%.*}"
-  if [[ "$major" =~ ^[0-9]+$ ]] && [[ "$minor" =~ ^[0-9]+$ ]]; then
-    if [ "$major" -lt 2 ] || { [ "$major" -eq 2 ] && [ "$minor" -lt 24 ]; }; then
-      fail "Docker Compose $v is too old. Version 2.24 or newer is needed."
+if [ "$KEEP" -eq 1 ] && [ -f .install-state ]; then
+  if [ "$(stateget TLS)" = 0 ]; then
+    [ -n "$DOMAIN$CERT$KEY$HTTPS_PORT$HTTP_PORT$TLS_MODE" ] || TLS=0
+  elif [ "$TLS" -eq 1 ]; then
+    [ -n "$DOMAIN" ] || DOMAIN="$(stateget DOMAIN)"
+    if [ -z "$TLS_MODE$CERT$KEY" ]; then
+      case "$(stateget TLS_MODE)" in
+        letsencrypt) TLS_MODE=letsencrypt ;;
+        custom) CERT=certs/cert.pem KEY=certs/key.pem ;;
+      esac
+    fi
+    if [ -z "$HTTPS_PORT" ]; then
+      HTTPS_PORT="$(stateget HTTPS_PORT)"
+      if [ "$HTTP_PORT_SET" -eq 0 ]; then HTTP_PORT="$(stateget HTTP_PORT)"; HTTP_PORT_SET=1; fi
     fi
   fi
+fi
+if [ "$KEEP" -eq 1 ] && [ "$(stateget UPDATER)" = 0 ]; then UPDATER=0; fi
+
+# ---------- clouds ----------
+# Order: the option, then the choice from an earlier run, then what an offline bundle was made with, then AWS only.
+[ -n "$CLOUDS" ] || CLOUDS="$(stateget CLOUDS)"
+[ -n "$CLOUDS" ] || CLOUDS="$(cat .bundle-clouds 2>/dev/null || true)"
+AZURE=0
+for c in $(printf '%s' "${CLOUDS:-aws}" | tr 'A-Z,' 'a-z '); do
+  case "$c" in
+    aws) ;;
+    azure) AZURE=1 ;;
+    *) fail "--clouds does not know \"$c\". Use aws or aws,azure." ;;
+  esac
+done
+CLOUDS=aws; [ "$AZURE" -eq 0 ] || CLOUDS=aws,azure   # the AWS engines are always part of the app
+
+# ---------- prerequisites ----------
+check_docker() {
+  command -v docker >/dev/null 2>&1 || fail "Docker is not installed. Run this again as root (sudo ./install.sh) to install it, or see https://docs.docker.com/engine/install/"
+  ! is_podman || fail "The docker command on this server is Podman. Run this again as root (sudo ./install.sh) to replace it with Docker Engine."
+  docker info >/dev/null 2>&1 || fail "Cannot talk to Docker. Is the Docker service running (sudo systemctl enable --now docker)? If it is, add your user to the docker group: sudo usermod -aG docker \"${USER:-$(id -un)}\" and log in again."
+  compose_ok || fail "Docker Compose 2.24 or newer is needed. Run this again as root (sudo ./install.sh) to install it, or install docker-compose-plugin."
   command -v curl >/dev/null 2>&1 || fail "curl is not installed. Install it with your package manager (apt install curl / dnf install curl)."
 }
 
-WEB_IMAGE="$(sed -n 's/^ *image: *//p' docker-compose.yml | grep -m1 web || echo cloud-packet-tracer-web:2.0.0)"
+ready_host() {
+  if [ "$UNINSTALL" -eq 0 ] && { [ "$DEPS" = yes ] || { [ "$DEPS" = auto ] && [ "$(id -u)" -eq 0 ]; }; }; then prepare_host; fi
+  check_docker
+}
+
+image_of() { sed -n 's/^ *image: *//p' "$1" | grep -m1 "$2"; }
+WEB_IMAGE="$(image_of docker-compose.yml web)"
+IMAGES=(localstack/localstack:4.14.0 motoserver/moto:5.2.7)
+BUILD_FILES=(-f docker-compose.yml)
+if [ "$AZURE" -eq 1 ]; then
+  WEB_IMAGE="$(image_of docker-compose.azure.yml web)"
+  IMAGES+=("$(image_of docker-compose.azure.yml floci)")
+  BUILD_FILES+=(-f docker-compose.azure.yml)
+fi
 
 # ---------- bundle (internet-connected computer) ----------
 if [ -n "$BUNDLE" ]; then
-  check_docker
+  ready_host
   case "$BUNDLE" in /*) ;; *) BUNDLE="$PWD/$BUNDLE" ;; esac
   say "Building the web image ($WEB_IMAGE)"
-  docker compose build web
-  for img in localstack/localstack:4.14.0 motoserver/moto:5.2.7 caddy:2-alpine; do
+  docker compose "${BUILD_FILES[@]}" build web
+  for img in "${IMAGES[@]}" caddy:2-alpine; do
     say "Getting $img"
     docker pull -q "$img" >/dev/null || docker image inspect "$img" >/dev/null 2>&1 || fail "Could not download $img"
   done
@@ -164,13 +234,14 @@ if [ -n "$BUNDLE" ]; then
   trap 'rm -rf "$TMP"' EXIT
   mkdir -p "$TMP/cloud-simulator-bundle/app"
   say "Saving the images"
-  docker save -o "$TMP/cloud-simulator-bundle/images.tar" "$WEB_IMAGE" localstack/localstack:4.14.0 motoserver/moto:5.2.7 caddy:2-alpine
+  docker save -o "$TMP/cloud-simulator-bundle/images.tar" "$WEB_IMAGE" "${IMAGES[@]}" caddy:2-alpine
   say "Copying the app folder"
   tar -C "$APP_DIR" --exclude=./node_modules --exclude=./.data --exclude=./.env --exclude=./Caddyfile \
       --exclude=./certs --exclude=./.install-state --exclude=./docker-compose.tls-no-http.yml \
-      --exclude='*.tar.gz' --exclude=./test/node_modules -cf - . \
+      --exclude='*.tar.gz' --exclude=./test/node_modules --exclude=./update-trigger --exclude='./.update-*' -cf - . \
     | tar -C "$TMP/cloud-simulator-bundle/app" -xf -
   chmod +x "$TMP/cloud-simulator-bundle/app/install.sh"
+  echo "$CLOUDS" > "$TMP/cloud-simulator-bundle/app/.bundle-clouds"   # so --load needs no --clouds
   cat > "$TMP/cloud-simulator-bundle/README-BUNDLE.txt" <<'EOF'
 Cloud Simulator offline bundle
 
@@ -183,13 +254,13 @@ Add options such as --password, --domain, --cert/--key or --no-docker-sock as ne
 You can also pass the .tar.gz itself to --load, from inside an extracted copy of the app folder.
 EOF
   tar -C "$TMP" -czf "$BUNDLE" cloud-simulator-bundle
-  say "Bundle written: $BUNDLE ($(du -h "$BUNDLE" | cut -f1))"
+  say "Bundle written: $BUNDLE ($(du -h "$BUNDLE" | cut -f1), clouds: $CLOUDS)"
   note "Copy it to the offline server, then there:"
   note "  tar xzf $(basename "$BUNDLE") && cd cloud-simulator-bundle/app && ./install.sh --load ../images.tar"
   exit 0
 fi
 
-check_docker
+ready_host
 
 # ---------- load (offline server) ----------
 if [ -n "$LOAD" ]; then
@@ -208,8 +279,38 @@ if [ -n "$LOAD" ]; then
   NO_BUILD=1
 fi
 
+# ---------- updater ----------
+# A small root service on the host. The web page only leaves a request for it in update-trigger/.
+UPDATER_BIN=/usr/local/sbin/cloud-simulator-update UPDATER_CONF=/etc/cloud-simulator-update.conf UNITS=/etc/systemd/system
+own_updater() { [ -f "$UPDATER_CONF" ] && [ "$(sed -n 's/^APP_DIR=//p' "$UPDATER_CONF")" = "$APP_DIR" ]; }
+remove_updater() {
+  own_updater || return 0
+  if [ "$(id -u)" -ne 0 ]; then note "The update service stays. Run this as root to remove it."; return 0; fi
+  systemctl disable --now cloud-simulator-update.path >/dev/null 2>&1 || true
+  rm -f "$UNITS/cloud-simulator-update.path" "$UNITS/cloud-simulator-update.service" "$UPDATER_BIN" "$UPDATER_CONF" update-trigger/host.json
+  systemctl daemon-reload >/dev/null 2>&1 || true
+}
+install_updater() {
+  mkdir -p update-trigger
+  [ "$(id -u)" -eq 0 ] || return 0
+  chown 1000:1000 update-trigger   # the user in the web container
+  if [ "$UPDATER" -eq 0 ]; then remove_updater; return 0; fi
+  [ -d /run/systemd/system ] || return 0
+  if ! [[ "$APP_DIR" =~ ^/[A-Za-z0-9._/-]+$ ]]; then warn "Install update in the web page needs a folder name without spaces or special characters. Everything else works."; return 0; fi
+  # Move it into place: during an update the old copy is still running.
+  install -m 0755 -o root -g root updater/cloud-simulator-update.sh "$UPDATER_BIN.new" && mv -f "$UPDATER_BIN.new" "$UPDATER_BIN"
+  printf 'APP_DIR=%s\n' "$APP_DIR" > "$UPDATER_CONF"
+  sed "s|@APP_DIR@|$APP_DIR|" updater/cloud-simulator-update.path > "$UNITS/cloud-simulator-update.path"
+  cp updater/cloud-simulator-update.service "$UNITS/cloud-simulator-update.service"
+  chmod 644 "$UPDATER_CONF" "$UNITS/cloud-simulator-update.path" "$UNITS/cloud-simulator-update.service"
+  if command -v restorecon >/dev/null 2>&1; then restorecon "$UPDATER_BIN" "$UPDATER_CONF" "$UNITS"/cloud-simulator-update.* 2>/dev/null || true; fi
+  "$UPDATER_BIN" --announce
+  if systemctl daemon-reload && systemctl enable --quiet cloud-simulator-update.path && systemctl restart cloud-simulator-update.path; then note "Update service installed. Updates can be started from the web page."
+  else warn "The update service did not start. Updates still work with: sudo cloud-simulator-update"; fi
+}
+
 # ---------- uninstall ----------
-ALL_FILES=(-f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml)
+ALL_FILES=(-f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml -f docker-compose.azure.yml)
 [ ! -f docker-compose.tls-no-http.yml ] || ALL_FILES+=(-f docker-compose.tls-no-http.yml)
 if [ "$UNINSTALL" -eq 1 ]; then
   say "Stopping and removing Cloud Simulator containers"
@@ -221,6 +322,7 @@ if [ "$UNINSTALL" -eq 1 ]; then
     docker compose "${ALL_FILES[@]}" down --remove-orphans
     note "Trainee data was kept. Add --purge to delete it too."
   fi
+  remove_updater
   exit 0
 fi
 [ "$PURGE" -eq 0 ] || fail "--purge only works together with --uninstall."
@@ -396,14 +498,17 @@ else
   rm -f docker-compose.tls-no-http.yml
 fi
 [ "$NO_SOCK" -eq 0 ] || COMPOSE+=(-f docker-compose.no-sock.yml)
+[ "$AZURE" -eq 0 ] || COMPOSE+=(-f docker-compose.azure.yml)
 {
-  echo "# Written by install.sh. Used by --uninstall."
+  echo "# Written by install.sh. Used by --uninstall and --keep-settings."
   echo "TLS=$TLS"
   echo "TLS_MODE=$TLS_MODE"
   echo "NO_SOCK=$NO_SOCK"
   echo "HTTP_PORT=$HTTP_PORT"
   echo "HTTPS_PORT=$HTTPS_PORT"
   echo "DOMAIN=$DOMAIN"
+  echo "CLOUDS=$CLOUDS"
+  echo "UPDATER=$UPDATER"
 } > .install-state
 
 # ---------- Caddyfile ----------
@@ -480,15 +585,16 @@ EOF
 fi
 
 # ---------- firewall ----------
+fw() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo -n "$@"; fi; }
 open_fw() {
   local p="$1"
-  if command -v ufw >/dev/null 2>&1 && sudo -n ufw status 2>/dev/null | grep -q '^Status: active'; then
-    if sudo -n ufw status | grep -qE "^$p/tcp +ALLOW"; then note "Firewall (ufw) already allows $p/tcp"
-    elif sudo -n ufw allow "$p/tcp" comment 'Cloud Simulator' >/dev/null 2>&1; then note "Opened $p/tcp in ufw"
+  if command -v ufw >/dev/null 2>&1 && fw ufw status 2>/dev/null | grep -q '^Status: active'; then
+    if fw ufw status | grep -qE "^$p/tcp +ALLOW"; then note "Firewall (ufw) already allows $p/tcp"
+    elif fw ufw allow "$p/tcp" comment 'Cloud Simulator' >/dev/null 2>&1; then note "Opened $p/tcp in ufw"
     else warn "Could not open $p/tcp in ufw. Run: sudo ufw allow $p/tcp"; fi
-  elif command -v firewall-cmd >/dev/null 2>&1 && sudo -n firewall-cmd --state 2>/dev/null | grep -q running; then
-    if sudo -n firewall-cmd --query-port="$p/tcp" >/dev/null 2>&1; then note "Firewall (firewalld) already allows $p/tcp"
-    elif sudo -n firewall-cmd --permanent --add-port="$p/tcp" >/dev/null 2>&1 && sudo -n firewall-cmd --reload >/dev/null 2>&1; then note "Opened $p/tcp in firewalld"
+  elif command -v firewall-cmd >/dev/null 2>&1 && fw firewall-cmd --state 2>/dev/null | grep -q running; then
+    if fw firewall-cmd --query-port="$p/tcp" >/dev/null 2>&1 && fw firewall-cmd --permanent --query-port="$p/tcp" >/dev/null 2>&1; then note "Firewall (firewalld) already allows $p/tcp"
+    elif fw firewall-cmd --permanent --add-port="$p/tcp" >/dev/null 2>&1 && fw firewall-cmd --add-port="$p/tcp" >/dev/null 2>&1; then note "Opened $p/tcp in firewalld"
     else warn "Could not open $p/tcp in firewalld. Run: sudo firewall-cmd --permanent --add-port=$p/tcp && sudo firewall-cmd --reload"; fi
   fi
 }
@@ -498,15 +604,17 @@ else
   open_fw "$WEB_PORT"
 fi
 
+install_updater
+
 # ---------- start ----------
 UP=(up -d --remove-orphans)
 if [ "$NO_BUILD" -eq 1 ]; then
-  for img in "$WEB_IMAGE" localstack/localstack:4.14.0 motoserver/moto:5.2.7; do
-    docker image inspect "$img" >/dev/null 2>&1 || fail "Image $img is not loaded. Check the bundle made with ./install.sh --bundle."
+  for img in "$WEB_IMAGE" "${IMAGES[@]}"; do
+    docker image inspect "$img" >/dev/null 2>&1 || fail "Image $img is not on this server. If you used a bundle: was it made with ./install.sh --clouds $CLOUDS --bundle?"
   done
   if [ "$TLS" -eq 1 ]; then docker image inspect caddy:2-alpine >/dev/null 2>&1 || fail "Image caddy:2-alpine is not loaded."; fi
   UP+=(--no-build --pull never)
-  say "Starting (offline, using the loaded images)"
+  say "Starting with the images on this server"
 else
   UP+=(--build)
   say "Building and starting (the first time takes a few minutes)"
@@ -523,10 +631,10 @@ fi
 # ---------- verify ----------
 if [ "$TLS" -eq 1 ]; then
   URL="https://127.0.0.1:$HTTPS_PORT"
-  CURL=(curl -kfsS -m 5)
+  CURL=(curl -kfsS -m 5 --noproxy '*')   # a company proxy cannot reach this server's own address
 else
   URL="http://127.0.0.1:$WEB_PORT"
-  CURL=(curl -fsS -m 5)
+  CURL=(curl -fsS -m 5 --noproxy '*')
 fi
 say "Waiting for $URL/healthz"
 TRIES=60; [ "$TLS_MODE" != letsencrypt ] || TRIES=90
@@ -552,6 +660,7 @@ for _ in $(seq 1 "$TRIES"); do
     fi
     if [ -n "$(envget APP_PASSWORD)" ]; then printf '  Password: on (any user name).\n'; else printf '  Password: off. Use --password to turn it on before sharing the server.\n'; fi
     if [ "$NO_SOCK" -eq 1 ]; then printf '  Docker socket: not mounted. Lambda functions on LocalStack cannot run; everything else works.\n'; fi
+    if [ "$AZURE" -eq 1 ]; then printf '  Clouds: AWS and Azure. Switch between them at the top of the page.\n'; else printf '  Clouds: AWS. Add Azure with ./install.sh --clouds aws,azure\n'; fi
     printf '  The simulated AWS engines can take another minute. The dot at the top of the page turns green when they are ready.\n'
     printf '  Status and logs: docker compose %s ps   /   logs -f      Remove: ./install.sh --uninstall\n' "${COMPOSE[*]}"
     exit 0

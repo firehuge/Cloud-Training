@@ -1,10 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseCidr, overlaps, splitCidr, nextFree, awsReserved, inCidr } from '../public/cidr.js';
+import { parseCidr, overlaps, splitCidr, nextFree, awsReserved, azureReserved, inCidr } from '../public/cidr.js';
 import { compilePattern } from '../server/logpattern.js';
-import { tokenize, checkAws, checkTf, checkFile, shellQuote } from '../server/runner.js';
+import { tokenize, checkAws, checkAz, checkTf, checkFile, shellQuote } from '../server/runner.js';
 import { trace, targetHealth, listeningPorts, pageOf } from '../server/trace.js';
 import { demoTopology } from '../server/demo.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
+import { APP_VERSION } from '../server/config.js';
+import * as updater from '../server/updater.js';
+import { checkPin, guess, hashPin, isUnlocked, lock, unlock } from '../server/pin.js';
 
 test('CIDR maths', () => {
   assert.equal(parseCidr('10.0.0.5/24').cidr, '10.0.0.0/24');
@@ -198,15 +206,21 @@ test('S3 from a private server needs an endpoint and IAM', () => {
 
 // ---------- exam content ----------
 const { QUESTIONS, EXAMS, TOPICS } = await import('../public/questions.js');
-const core = await import('../public/exam-core.js'), { ROWS } = await import('../public/crosscloud.js'), { NOTES } = await import('../public/study.js'), { LABS } = await import('../server/labs.js');
+const core = await import('../public/exam-core.js'), { ROWS } = await import('../public/crosscloud.js'), { NOTES, AZURE_NOTES } = await import('../public/study.js'), { LABS } = await import('../server/labs.js'), { AZURE_LABS } = await import('../server/labs-azure.js');
+const labsOf = (cloud) => (cloud === 'azure' ? AZURE_LABS : LABS), notesOf = (cloud) => (cloud === 'azure' ? AZURE_NOTES : NOTES);
 test('question bank is complete and consistent', () => {
   assert.ok(QUESTIONS.length >= 40); assert.equal(new Set(QUESTIONS.map((q) => q.id)).size, QUESTIONS.length); assert.equal(new Set(QUESTIONS.map((q) => q.text)).size, QUESTIONS.length);
   for (const q of QUESTIONS) {
     assert.ok(EXAMS[q.exam].domains.some((d) => d.id === q.domain), q.id); assert.ok(TOPICS[q.topic], q.id); assert.ok(q.options.length >= 4, q.id); assert.ok(q.options.every(([a, b]) => a && b.length > 15), q.id);
-    assert.ok(q.correct.length >= 1 && q.correct.every((i) => q.options[i]), q.id); assert.equal(q.correct.length > 1, /TWO/.test(q.text), q.id); if (q.lab) assert.ok(LABS.some((l) => l.id === q.lab), q.id);
+    assert.ok(q.correct.length >= 1 && q.correct.every((i) => q.options[i]), q.id); assert.equal(q.correct.length > 1, /TWO/.test(q.text), q.id); if (q.lab) assert.ok(labsOf(EXAMS[q.exam].cloud).some((l) => l.id === q.lab), q.id);
   }
   for (const [k, e] of Object.entries(EXAMS)) { assert.equal(e.domains.reduce((n, d) => n + d.weight, 0), 100); assert.ok(core.questionsFor(k).length >= 20); }
-  for (const k of Object.keys(TOPICS)) { assert.ok(QUESTIONS.some((q) => q.topic === k), k); assert.ok(NOTES[k], k); for (const l of NOTES[k].labs) assert.ok(LABS.some((x) => x.id === l)); }
+  for (const k of Object.keys(TOPICS)) assert.ok(QUESTIONS.some((q) => q.topic === k), k);
+  for (const cloud of ['aws', 'azure']) {
+    const topics = new Set(QUESTIONS.filter((q) => EXAMS[q.exam].cloud === cloud).map((q) => q.topic)); assert.deepEqual(Object.keys(notesOf(cloud)).sort(), [...topics].sort());
+    for (const n of Object.values(notesOf(cloud))) for (const l of n.labs) assert.ok(labsOf(cloud).some((x) => x.id === l), l);
+  }
+  for (const l of AZURE_LABS) assert.ok(QUESTIONS.some((q) => q.lab === l.id), `no question links to ${l.id}`);
   for (const r of ROWS) for (const c of ['aws', 'azure', 'gcp', 'oci']) assert.ok(r[c][0], r.job);
 });
 test('exam scoring and mock selection', () => {
@@ -216,4 +230,146 @@ test('exam scoring and mock selection', () => {
 });
 test('labs are numbered and every step can be checked', () => {
   assert.deepEqual(LABS.map((l) => l.id), Array.from({ length: 12 }, (_, i) => 'lab' + (i + 1))); for (const l of LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
+});
+
+// ---------- Azure ----------
+const { azureTrace, nsgDecision, connected } = await import('../server/azure-trace.js'), { layoutAzure, azureDetails, azureForms, AZURE_KINDS } = await import('../public/azure.js'), { AZURE_CREATORS } = await import('../server/azure-create.js');
+const { allowedHost, subscriptionOf } = await import('../server/azure-gateway.js'), { subscriptionId } = await import('../server/workspaces.js');
+const DEFAULTS = [['AllowVnetInBound', 65000, true, 'VirtualNetwork', 'VirtualNetwork'], ['AllowAzureLoadBalancerInBound', 65001, true, 'AzureLoadBalancer', '*'], ['DenyAllInBound', 65500, false, '*', '*']].map(([name, priority, allow, from, to]) => ({ name, priority, allow, dir: 'inbound', proto: '*', from: [from], to: [to], ports: ['*'] }));
+const nsgRule = (o) => ({ name: 'r', priority: 200, allow: true, dir: 'inbound', proto: 'tcp', from: ['internet'], to: ['*'], ports: ['80'], ...o });
+/** Two web servers behind a load balancer in one VNet, a second VNet, and one of everything else the canvas draws. */
+function azureNet() {
+  const res = (kind, name, o) => ({ id: '/g/' + name, arm: '/g/' + name, kind, name, group: 'rg-a', location: 'eastus', tags: {}, ...o });
+  const vm = (n) => res('vm', 'vm' + n, { state: 'running', nic: '/g/nic' + n, subnet: '/g/web', privateIp: '10.0.1.' + (3 + n), publicIp: '', userData: '#cloud-config\npackages:\n  - nginx\n', identities: [] });
+  const nic = (n) => res('nic', 'nic' + n, { subnet: '/g/web', privateIp: '10.0.1.' + (3 + n), ip: '', nsg: '', pools: ['pool'] });
+  return { cloud: 'azure', engine: 'azure', account: 'aaaaaaaa-0000-4000-a000-000000000000', principals: [], raw: {}, groups: [res('group', 'rg-a')], vnets: [res('vnet', 'v1', { cidrs: ['10.0.0.0/16'], peerings: [{ to: '/g/v2' }] }), res('vnet', 'v2', { cidrs: ['10.1.0.0/16'], peerings: [] })],
+    subnets: [res('subnet', 'web', { vnet: '/g/v1', cidr: '10.0.1.0/24', nsg: '/g/nsg' })], nsgs: [res('nsg', 'nsg', { rules: [nsgRule()], defaults: DEFAULTS })], ips: [res('ip', 'pip', { address: '20.50.1.1', fqdn: '', sku: 'Standard' })], nics: [nic(1), nic(2)], routes: [], nats: [],
+    lbs: [res('lb', 'lb', { sku: 'Standard', fronts: [{ id: 'f', name: 'f', ip: '/g/pip' }], pools: [{ id: 'pool' }], probes: [{ id: 'p', port: 80, protocol: 'Http', path: '/' }], rules: [{ name: 'http', front: 'f', port: 80, backPort: 80, pools: ['pool'], probe: 'p' }] })], zones: [],
+    identities: [res('identity', 'id-app', { principal: 'p1', client: 'c1' })], workspaces: [res('law', 'log', { retention: 30 })], roles: [{ id: 'ra', scope: '/g/stx', scopeName: 'stx', principal: 'p1', who: 'id-app', role: 'Storage Blob Data Reader' }], vms: [vm(1), vm(2)],
+    storage: [res('storage', 'stx', { sku: 'Standard_LRS', httpsOnly: true, publicBlobs: false, containers: [{ name: 'docs', access: 'None', blobs: [{ name: 'a.txt', size: 3 }] }] })], vaults: [res('vault', 'kv', { rbac: true, secrets: [{ name: 's', versions: 2 }] })] };
+}
+const site = (edit) => { const t = azureNet(); edit?.(t); return azureTrace(t, { to: 'http://20.50.1.1/' }); };
+test('Azure NSG rules: lowest priority number first', () => {
+  const ask = (rules, o = {}) => { const t = azureNet(); t.nsgs[0].rules = rules; return nsgDecision(t, '/g/nsg', 'inbound', { src: '198.51.100.24', dst: '10.0.1.4', port: 80, proto: 'tcp', vnet: '/g/v1', ...o }); };
+  assert.equal(ask([]).allow, false); assert.equal(ask([]).rule.name, 'DenyAllInBound'); assert.equal(ask([nsgRule()]).allow, true); assert.equal(ask([nsgRule(), nsgRule({ name: 'no', priority: 100, allow: false })]).rule.name, 'no');
+  assert.equal(ask([nsgRule({ ports: ['8000-8080'] })], { port: 8044 }).allow, true); assert.equal(ask([], { src: '10.0.9.9' }).allow, true); assert.equal(ask([nsgRule()], { src: '10.0.9.9', port: 80 }).rule.name, 'AllowVnetInBound'); assert.equal(ask([], { src: '10.1.0.4' }).allow, false);
+});
+test('Azure load balancer, health probe and power state', () => {
+  assert.equal(site().code, '200 OK'); assert.equal(site((t) => { t.nsgs[0].rules = []; }).ok, false);
+  assert.equal(site((t) => { t.vms[0].state = 'deallocated'; }).page.servedBy, 'vm2'); assert.equal(site((t) => { for (const v of t.vms) v.state = 'deallocated'; }).ok, false);
+  const probe = site((t) => { t.nsgs[0].rules[0].from = ['198.51.100.0/24']; t.nsgs[0].rules.push(nsgRule({ name: 'deny-all', priority: 4000, allow: false, proto: '*', from: ['*'], ports: ['*'] })); }); assert.equal(probe.ok, false); assert.match(probe.hops.at(-1).detail, /deny-all blocks the probe/);
+  assert.equal(site((t) => { t.lbs[0].rules[0].port = 81; }).hops.at(-1).ok, false); assert.equal(site((t) => { for (const n of t.nics) n.pools = []; }).hops.at(-1).title, 'Backend pool');
+});
+test('Azure peering needs both sides, and blobs are private', () => {
+  const t = azureNet(); assert.equal(connected(t, '/g/v1', '/g/v2'), false); t.vnets[1].peerings.push({ to: '/g/v1' }); assert.equal(connected(t, '/g/v1', '/g/v2'), true);
+  const blob = (edit) => { const x = azureNet(); edit?.(x.storage[0]); return azureTrace(x, { to: 'https://stx.blob.core.windows.net/docs/a.txt' }).status; };
+  assert.equal(blob(), 409); assert.equal(blob((s) => { s.publicBlobs = true; }), 404); assert.equal(blob((s) => { s.publicBlobs = true; s.containers[0].access = 'Blob'; }), 200);
+});
+test('the Azure console cannot leave the simulator', () => {
+  const az = (l) => checkAz(tokenize(l)[0] instanceof Array ? tokenize(l)[0].slice(1) : tokenize(l).slice(1));
+  for (const bad of ['az login', 'az account set -s x', 'az extension add -n ssh', 'az --debug login', 'az storage blob upload -f /etc/passwd -c a -n b', 'az storage blob upload -f ../x -c a -n b', 'az rest --method post --body @/etc/passwd']) assert.throws(() => az(bad), bad);
+  for (const good of ['az group list -o table', 'az --version', 'az storage blob upload -f hello.txt -c a -n b --auth-mode login']) assert.doesNotThrow(() => az(good), good);
+  for (const h of ['management.azure.com', 'kv1.vault.azure.net', 'st1.blob.core.windows.net']) assert.ok(allowedHost(h), h); for (const h of ['example.com', 'evil.management.azure.com', 'registry.terraform.io', 'a.b.vault.azure.net']) assert.ok(!allowedHost(h), h);
+  assert.equal(subscriptionOf('/Subscriptions/ABC/resourceGroups/x'), 'abc'); assert.equal(subscriptionOf('/tenants'), null);
+  assert.notEqual(subscriptionId({ name: 'a', azureGen: 0 }), subscriptionId({ name: 'b', azureGen: 0 })); assert.notEqual(subscriptionId({ name: 'a', azureGen: 0 }), subscriptionId({ name: 'a', azureGen: 1 }));
+});
+test('the Azure canvas draws and explains every resource', () => {
+  const t = azureNet(), m = layoutAzure(t), all = Object.values(t).filter(Array.isArray).flat().filter((x) => x.kind), facts = (o) => JSON.stringify(o);
+  for (const x of all) { assert.ok(m.pos[x.id], 'not on the canvas: ' + x.id); assert.ok(AZURE_KINDS[x.kind], x.kind); const d = azureDetails(t, x, facts); assert.ok(d.body && Array.isArray(d.buttons), x.id); assert.doesNotMatch(d.body, /undefined|NaN/, x.id); }
+  assert.doesNotMatch(m.svg, /undefined|NaN/); assert.equal(m.empty, false); assert.equal(layoutAzure({ ...t, groups: [], vnets: [], subnets: [], vms: [], ips: [], lbs: [] }).empty, true);
+  const evil = azureNet(); evil.groups[0].name = evil.storage[0].name = '<img src=x>'; assert.doesNotMatch(layoutAzure(evil).svg, /<img/);
+  assert.deepEqual(Object.keys(azureForms(() => t)).sort(), Object.keys(AZURE_CREATORS).sort()); assert.equal(azureReserved('10.0.0.0/24')[1].why, 'Default gateway');
+});
+test('Azure labs are complete', () => {
+  assert.deepEqual(AZURE_LABS.map((l) => l.id), [1, 2, 3, 4, 5, 6].map((n) => 'azure-lab' + n)); for (const l of AZURE_LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
+});
+
+// ---------- updates ----------
+const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+const TEST_KEY = publicKey.export({ type: 'spki', format: 'pem' });
+const APP = path.resolve(import.meta.dirname, '..');
+/** Release files as scripts/release.sh makes them, signed with a key that exists only in this test. */
+function release(version, content = 'the program') {
+  const name = updater.tarballName(version), tarball = Buffer.from(content);
+  const sums = Buffer.from(`${createHash('sha256').update(tarball).digest('hex')}  ${name}\n${'0'.repeat(64)}  bootstrap.sh\n`);
+  return { name, tarball, sums, sig: sign(null, sums, privateKey) };
+}
+test('the version is the same everywhere', () => {
+  const read = (f) => fs.readFileSync(path.join(APP, f), 'utf8'), lock = JSON.parse(read('package-lock.json')), v = JSON.parse(read('package.json')).version;
+  if (fs.existsSync(path.join(APP, '..', 'VERSION'))) assert.equal(read('../VERSION').trim(), v);
+  assert.equal(lock.version, v); assert.equal(lock.packages[''].version, v); assert.equal(APP_VERSION, v);
+  assert.match(read('docker-compose.yml'), new RegExp(`web:${v}\\n`)); assert.match(read('docker-compose.azure.yml'), new RegExp(`web:${v}-azure\\n`));
+  assert.ok(read('updater/cloud-simulator-update.sh').includes(updater.PUBLIC_KEY.trim()), 'the web app and the host updater trust the same key');
+});
+test('versions are compared as numbers, and a beta comes before its release', () => {
+  const order = ['2.1.9', '2.2.0-alpha', '2.2.0-beta.2', '2.2.0-beta.11', '2.2.0', 'v2.2.1', '2.10.0', '3.0.0'];
+  for (let i = 1; i < order.length; i++) { assert.ok(updater.newer(order[i], order[i - 1]), `${order[i]} > ${order[i - 1]}`); assert.ok(!updater.newer(order[i - 1], order[i])); }
+  assert.equal(updater.compareVersions('v2.2.0', '2.2.0'), 0); assert.ok(!updater.newer('2.2.0', '2.2.0'));
+  for (const bad of ['', '2.2', 'latest', '02.2.0', '2.2.0; reboot', '../2.2.0', null]) assert.throws(() => updater.parseVersion(bad), /not a version/);
+});
+test('release signature: valid, tampered, wrong key', () => {
+  const r = release('9.9.9');
+  assert.ok(updater.verifySignature(r.sums, r.sig, TEST_KEY));
+  const changed = Buffer.from(r.sums); changed[0] ^= 1; assert.ok(!updater.verifySignature(changed, r.sig, TEST_KEY));
+  const badSig = Buffer.from(r.sig); badSig[10] ^= 1; assert.ok(!updater.verifySignature(r.sums, badSig, TEST_KEY));
+  assert.ok(!updater.verifySignature(r.sums, r.sig), 'the real key refuses the test signature');
+  assert.ok(!updater.verifySignature(r.sums, Buffer.alloc(0), TEST_KEY)); assert.ok(!updater.verifySignature(r.sums, r.sig.subarray(0, 63), TEST_KEY)); assert.ok(!updater.verifySignature(r.sums, r.sig, 'not a key'));
+});
+test('release checksum: exact name, one line, exact content', () => {
+  const r = release('9.9.9');
+  assert.ok(updater.verifyChecksum(r.tarball, r.sums, r.name)); assert.ok(!updater.verifyChecksum(Buffer.from('changed'), r.sums, r.name));
+  assert.ok(!updater.verifyChecksum(r.tarball, r.sums, 'cloud-simulator-9.9.8.tar.gz')); assert.equal(updater.checksumFor(Buffer.concat([r.sums, r.sums]), r.name), null);
+});
+test('an update is offered only when it is newer, complete and signed', async () => {
+  const r = release('9.9.9'), files = { SHA256SUMS: r.sums, 'SHA256SUMS.sig': r.sig, [r.name]: r.tarball };
+  const github = (tag, names = Object.keys(files), over = {}) => async (url) => (url.startsWith('https://api.') ? JSON.stringify({ tag_name: tag, body: 'Notes', assets: names.map((name) => ({ name, size: 5, browser_download_url: 'https://x/' + name })) }) : over[url.slice(10)] || files[url.slice(10)]);
+  const ok = await updater.readRelease(github('v9.9.9'), TEST_KEY); assert.deepEqual([ok.available, ok.signed, ok.problem, ok.notes, ok.assets.length], [true, true, null, 'Notes', 3]);
+  assert.equal((await updater.readRelease(github('v' + APP_VERSION), TEST_KEY)).available, false); assert.equal((await updater.readRelease(github('v1.0.0'), TEST_KEY)).available, false);
+  assert.match((await updater.readRelease(github('v9.9.9', ['SHA256SUMS']), TEST_KEY)).problem, /not complete/);
+  const bad = await updater.readRelease(github('v9.9.9', undefined, { SHA256SUMS: Buffer.concat([r.sums, Buffer.from('x')]) }), TEST_KEY); assert.equal(bad.signed, false); assert.match(bad.problem, /signature/);
+  assert.equal((await updater.readRelease(github('v9.9.10', [...Object.keys(files), updater.tarballName('9.9.10')]), TEST_KEY)).signed, false, 'old signed files under a new tag');
+  await assert.rejects(updater.readRelease(github('newest'), TEST_KEY), /not a version/); await assert.rejects(updater.readRelease(async () => '<html>', TEST_KEY), /could not read/);
+});
+test('the host updater accepts only signed, unchanged files', { skip: !/^OpenSSL [3-9]/.test(spawnSync('openssl', ['version']).stdout || '') && 'needs OpenSSL 3' }, () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-release-')), script = path.join(dir, 'update.sh'), r = release('9.9.9');
+  fs.writeFileSync(script, fs.readFileSync(path.join(APP, 'updater', 'cloud-simulator-update.sh'), 'utf8').replace(updater.PUBLIC_KEY.trim(), TEST_KEY.trim()));
+  const put = (over = {}) => { for (const [n, d] of Object.entries({ [r.name]: r.tarball, SHA256SUMS: r.sums, 'SHA256SUMS.sig': r.sig, ...over })) fs.writeFileSync(path.join(dir, n), d); return spawnSync('bash', [script, '--verify', dir], { encoding: 'utf8' }); };
+  try {
+    const good = put(); assert.equal(good.status, 0, good.stderr); assert.match(good.stdout, /9\.9\.9: signature and checksum are valid/);
+    const changed = put({ [r.name]: 'changed' }); assert.equal(changed.status, 1); assert.match(changed.stderr, /checksum .* does not match/);
+    const other = Buffer.from('changed'), sums = `${createHash('sha256').update(other).digest('hex')}  ${r.name}\n`;
+    const forged = put({ [r.name]: other, SHA256SUMS: sums }); assert.equal(forged.status, 1); assert.match(forged.stderr, /signature .* not valid/);
+    assert.equal(spawnSync('bash', [path.join(APP, 'updater', 'cloud-simulator-update.sh'), '--verify', dir]).status, 1);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- workspace PIN ----------
+test('a PIN is stored as a salted hash', () => {
+  const a = hashPin('4821'), b = hashPin('4821');
+  assert.notEqual(a.hash, b.hash); assert.notEqual(a.salt, b.salt); assert.ok(!JSON.stringify(a).includes('4821'));
+  assert.ok(checkPin('4821', a)); assert.ok(checkPin('4821', b)); for (const wrong of ['4822', '48210', '', '482', 4821, null, undefined]) assert.ok(!checkPin(wrong, a));
+  for (const bad of ['123', '123456789', '12a4', ' 1234', '１２３４']) assert.throws(() => hashPin(bad)); assert.ok(!checkPin('4821', undefined));
+});
+test('wrong PINs slow down, and the right one does not help while waiting', () => {
+  const stored = hashPin('4821'), t = 1_000_000;
+  for (let i = 0; i < 4; i++) assert.deepEqual(guess('slow', '0000', stored, t), { ok: false, wait: 0 });
+  assert.equal(guess('slow', '0000', stored, t).wait, 30); assert.deepEqual(guess('slow', '4821', stored, t + 1000), { ok: false, wait: 29 });
+  assert.equal(guess('slow', '0000', stored, t + 31_000).wait, 60); assert.ok(guess('other', '4821', stored, t).ok, 'other workspaces are not affected');
+  assert.ok(guess('slow', '4821', stored, t + 92_000).ok); assert.equal(guess('slow', '0000', stored, t + 92_000).wait, 0);
+});
+test('the unlock cookie works for one workspace and one PIN', () => {
+  const ws = { name: 'ann', pin: hashPin('1111') }, two = { name: 'bob', pin: hashPin('2222') }, open = { name: 'free' };
+  const answer = () => { const r = { append: (_n, v) => { r.cookie = v; } }; return r; }, as = (cookie, more = {}) => ({ headers: { cookie: cookie?.split(';')[0], ...more } });
+  assert.ok(isUnlocked(as(), open)); assert.ok(!isUnlocked(as(), ws));
+  const r = answer(); unlock(as(), r, ws); assert.match(r.cookie, /; HttpOnly; SameSite=Lax$/);
+  assert.ok(isUnlocked(as(r.cookie), ws)); assert.ok(!isUnlocked(as(r.cookie), two));
+  const both = answer(); unlock(as(r.cookie, { 'x-forwarded-proto': 'https' }), both, two); assert.match(both.cookie, /; Secure$/); assert.ok(isUnlocked(as(both.cookie), ws) && isUnlocked(as(both.cookie), two));
+  const [name, value] = r.cookie.split(';')[0].split('='), [body, mac] = value.split('.'), forged = JSON.parse(Buffer.from(body, 'base64url')); forged.open.bob = forged.open.ann;
+  assert.ok(!isUnlocked(as(`${name}=${Buffer.from(JSON.stringify(forged)).toString('base64url')}.${mac}`), two)); assert.ok(!isUnlocked(as(`${name}=${body}.`), ws));
+  const locked = answer(); lock(as(both.cookie), locked, ws); assert.ok(!isUnlocked(as(locked.cookie), ws)); assert.ok(isUnlocked(as(locked.cookie), two));
+  assert.ok(!isUnlocked(as(r.cookie), { ...ws, pin: hashPin('1111') }), 'a changed PIN locks other browsers');
+});
+test('Terraform file functions stay in the project folder', () => {
+  for (const bad of ['file("/data/ws/ann/meta.json")', 'filebase64("../lab1/main.tf")', 'templatefile("${path.module}/../x.txt", {})', 'fileexists( "~/x")', 'fileset("/data", "*")']) assert.throws(() => checkFile('main.tf', `locals {\n  x = ${bad}\n}`), /project folder/, bad);
+  for (const good of ['file("hello.txt")', 'file("${path.module}/hello.txt")', '"/data/file"', 'file(var.name)']) checkFile('main.tf', `locals {\n  x = ${good}\n}`);
 });

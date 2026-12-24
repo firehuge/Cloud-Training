@@ -18,9 +18,10 @@ services:
       - "${HTTP_PORT:-80}:80/tcp"
       - "${HTTPS_PORT:-443}:443/tcp"
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Z is the label SELinux needs on Fedora, RHEL and Rocky Linux. It does nothing on other systems.
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
       # Corporate certificate and key, when you use them (install.sh --cert/--key).
-      - ./certs:/etc/caddy/certs:ro
+      - ./certs:/etc/caddy/certs:ro,Z
       # Caddy's own certificate store, including its internal CA and Let's Encrypt certificates.
       - caddy-data:/data
       - caddy-config:/config

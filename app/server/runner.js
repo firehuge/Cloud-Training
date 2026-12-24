@@ -1,9 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { AWS_BIN, TF_BIN, TF_CLI_CONFIG, ENGINES, REGION, ROOT, DATA_DIR, TF_CONCURRENCY } from './config.js';
+import { AWS_BIN, AZ_BIN, AZURE, AZURE_ENABLED, TF_BIN, TF_CLI_CONFIG, ENGINES, REGION, ROOT, DATA_DIR, TF_CONCURRENCY } from './config.js';
 import { gatewayUrl, openAs } from './gateway.js';
-import { UserError, credentials, engineHealth, projectDir, record } from './workspaces.js';
+import { CA_FILE, proxyUrl } from './azure-gateway.js';
+import { UserError, credentials, engineHealth, projectDir, record, spaceOf, subscriptionId } from './workspaces.js';
 
 // ---------- command line parsing (no shell is ever involved) ----------
 export function tokenize(line) {
@@ -48,6 +49,24 @@ export function checkAws(args) {
   });
 }
 
+export const AZURE_HOW = 'Azure is not turned on in this installation. On the server, run: ./install.sh --clouds aws,azure';
+const AZ_OFF = ['login', 'logout', 'cloud', 'config', 'configure', 'extension', 'upgrade', 'interactive', 'feedback', 'self-test', 'survey', 'find', 'init', 'ssh', 'bicep', 'local-context', 'cache', 'webapp ssh', 'aks install-cli', 'aks get-credentials', 'aks browse', 'account set', 'account clear', 'acr login', 'network bastion', 'storage copy', 'storage azcopy', 'storage blob sync', 'storage blob directory', 'functionapp devops-pipeline', 'devops', 'pipelines', 'repos', 'artifacts', 'boards'];
+export function checkAz(args) {
+  const cut = args.findIndex((a) => a.startsWith('-')), words = (cut < 0 ? args : args.slice(0, cut)).join(' ').toLowerCase();
+  const off = AZ_OFF.find((x) => words === x || words.startsWith(x + ' '));
+  if (off) throw new UserError(['login', 'logout', 'account set', 'account clear', 'config', 'configure', 'cloud'].includes(off) ? `"az ${off}" is turned off: you are already signed in to your own simulated subscription.` : `"az ${off}" is turned off in this training environment.`);
+  // A global option before the command would hide the command from the check above.
+  if (args[0]?.startsWith('-') && !['--version', '-v', '--help', '-h'].includes(args[0])) throw new UserError('Put the command first and the options after it.');
+  args.forEach((a, i) => {
+    // The Azure CLI reads a file wherever a value starts with @, and some options take file:// addresses.
+    const value = a.replace(/^--?[\w-]+=/, ''), named = value.replace(/^[\w.-]+=/, ''), isFile = /^(@|file:\/\/)/i.test(value) || /^(@|file:\/\/)/i.test(named), bare = (isFile && !/^(@|file:\/\/)/i.test(value) ? named : value).replace(/^(@|file:\/\/)/i, '');
+    if (/(^|\/)\.\.(\/|$)/.test(bare) || bare.startsWith('~')) throw new UserError('Use files from your own project folder only.');
+    if (/(^|\/)(\.[^/.]|simulator_|terraform\.tfstate)/.test(bare)) throw new UserError('Hidden files and the files this app manages are off limits.');
+    const nameLike = /^--?[\w-]*(path|scope|name|prefix|id|ids|resource|url|filter)$/.test(args[i - 1] || '');
+    if (bare.startsWith('/') && (isFile || (!nameLike && !/^\/(subscriptions|providers)\//i.test(bare) && fs.existsSync('/' + bare.split('/')[1])))) throw new UserError('Absolute file paths are turned off. Use files from your project folder, for example hello.txt.');
+  });
+}
+
 const TF_COMMANDS = ['init', 'plan', 'apply', 'destroy', 'validate', 'fmt', 'state', 'output', 'show', 'version', 'providers', 'graph', 'import', 'taint', 'untaint', 'refresh', 'get'];
 const TF_NEEDS_ENGINE = ['plan', 'apply', 'destroy', 'import', 'refresh'];
 export function checkTf(args) {
@@ -66,6 +85,8 @@ export function checkFile(name, content) {
   const code = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(#|\/\/).*$/gm, '');
   if (/^\s*provisioner\b/m.test(code) || /[{;]\s*provisioner\b/.test(code)) throw new UserError('provisioner blocks are turned off here because they run commands on the training server. Use user_data instead, which is also what AWS recommends.');
   if (/\bbackend\s*"/.test(code) || /^\s*cloud\s*\{/m.test(code)) throw new UserError('Remote state backends are turned off here. State is kept in your project folder.');
+  // Terraform reads files with the server's own rights, so keep it in the project folder.
+  if (/\b(templatefile|file(set|exists|md5|sha1|sha256|sha512|base64(sha256|sha512)?)?)\s*\(\s*"(\/|~|[^"]*\.\.)/.test(code)) throw new UserError('Use files from your own project folder only, for example file("hello.txt").');
   if (/\bmodule\s*"/.test(code)) throw new UserError('Modules are not available in the labs yet. Write the resources directly in this folder.');
 }
 export function listFiles(dir) {
@@ -101,7 +122,54 @@ ${TF_ENDPOINTS.map((s) => `    ${s.padEnd(14)} = "${url}"`).join('\n')}
   return body;
 }
 
+/**
+ * Azure needs no endpoint settings at all: azure-gateway.js answers the real host names. The file only says
+ * which subscription to use, and that Terraform should sign in as an app instead of asking the Azure CLI.
+ */
+function writeAzureOverride(dir, ws) {
+  const tf = listFiles(dir).filter((f) => f.name.endsWith('.tf')).map((f) => f.content.replace(/^\s*#.*$/gm, '')).join('\n');
+  const hasProvider = /^\s*provider\s+"?azurerm"?\s*\{/m.test(tf);
+  const body = `# Generated by Cloud Simulator. It signs Terraform in to your own simulated subscription.
+# Delete this file, run "az login" and set subscription_id, and the rest of your code works against real Azure.
+provider "azurerm" {
+${hasProvider ? '' : '  features {}\n\n'}  subscription_id = "${subscriptionId(ws)}"
+  tenant_id       = "${AZURE.tenant}"
+  client_id       = "${AZURE.client}"
+  client_secret   = "${AZURE.secret}" # a made-up value that only the simulator accepts
+  use_cli         = false
+}
+`;
+  for (const f of ['simulator_azure_override.tf', 'simulator_azure_provider.tf']) fs.rmSync(path.join(dir, f), { force: true });
+  fs.writeFileSync(path.join(dir, hasProvider ? 'simulator_azure_override.tf' : 'simulator_azure_provider.tf'), body);
+  return body;
+}
+export const writeOverrideFor = (ws, dir) => (ws.cloud === 'azure' ? writeAzureOverride(dir, ws) : writeOverride(dir, ENGINES[ws.engine].url));
+
+function azureEnv(ws) {
+  const home = path.join(ws.dir, 'home'); fs.mkdirSync(home, { recursive: true });
+  return {
+    PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', TERM: 'dumb', PAGER: 'cat', HTTPS_PROXY: proxyUrl(subscriptionId(ws)), HTTP_PROXY: proxyUrl(subscriptionId(ws)),
+    SSL_CERT_FILE: CA_FILE, REQUESTS_CA_BUNDLE: CA_FILE, CHECKPOINT_DISABLE: '1', TF_IN_AUTOMATION: '1', ...(TF_CLI_CONFIG ? { TF_CLI_CONFIG_FILE: TF_CLI_CONFIG } : {}),
+    ARM_SUBSCRIPTION_ID: subscriptionId(ws), ARM_TENANT_ID: AZURE.tenant, ARM_CLIENT_ID: AZURE.client, ARM_CLIENT_SECRET: AZURE.secret, ARM_USE_CLI: 'false',
+    AZURE_CONFIG_DIR: path.join(home, `azure-${ws.azureGen}`), AZURE_CORE_COLLECT_TELEMETRY: 'false', AZURE_CORE_ONLY_SHOW_ERRORS: 'true', AZURE_CORE_NO_COLOR: 'true', AZURE_CORE_INSTANCE_DISCOVERY: 'false', AZURE_CORE_SURVEY_MESSAGE: 'false', AZURE_EXTENSION_USE_DYNAMIC_INSTALL: 'no', AZURE_DEFAULTS_LOCATION: AZURE.location,
+  };
+}
+const signIns = new Map();
+/** The Azure CLI needs one sign-in per workspace. It is done quietly before the first command. */
+function signIn(ws) {
+  const env = azureEnv(ws), dir = env.AZURE_CONFIG_DIR, done = path.join(dir, 'signed-in');
+  if (fs.existsSync(done)) return Promise.resolve();
+  if (!signIns.has(dir)) signIns.set(dir, (async () => {
+    let said = ''; fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
+    const code = await exec(AZ_BIN, ['login', '--service-principal', '-u', AZURE.client, '-p', AZURE.secret, '--tenant', AZURE.tenant, '-o', 'none'], { cwd: dir, env, emit: (d) => { said += d; }, timeout: 90_000 });
+    if (code) { console.error(said.slice(0, 2000)); throw new UserError('Could not sign the Azure CLI in to the simulated subscription. Try again in a moment.', 503); }
+    fs.writeFileSync(done, '');
+  })().finally(() => signIns.delete(dir)));
+  return signIns.get(dir);
+}
+
 export async function childEnv(ws) {
+  if (ws.cloud === 'azure') return azureEnv(ws);
   const c = await credentials(ws), home = path.join(ws.dir, 'home');
   fs.mkdirSync(home, { recursive: true });
   return {
@@ -161,15 +229,16 @@ const FILTERS = {
 export async function runLine(ws, project, line, emit, as = null) {
   const [[tool, ...args], ...filters] = tokenize(line);
   for (const [f] of filters) if (!FILTERS[f]) throw new UserError(`Pipes work with ${Object.keys(FILTERS).join(', ')} only. The AWS CLI's own --query option is the better tool for picking fields.`);
-  let text = '';
+  // A copy: switching cloud in another tab must not redirect a command that is already running.
+  const space = spaceOf(ws); let text = '';
   const sink = filters.length ? (d) => { text += d; } : emit;
-  const code = await runTool(ws, project, tool, args, sink, emit, as);
+  const code = await runTool({ ...ws }, project, tool, args, sink, emit, as);
   if (filters.length) {
     let lines = text.replace(/\n$/, '').split('\n');
     if (code === 0) for (const [f, ...a] of filters) lines = FILTERS[f](lines, a);
     emit(lines.length ? lines.join('\n') + '\n' : '');
   }
-  record(ws, project, line.trim(), code, as?.principal.id);
+  record(ws, project, line.trim(), code, as?.principal.id, space);
   return code;
 }
 
@@ -177,6 +246,15 @@ export async function runLine(ws, project, line, emit, as = null) {
 async function runTool(ws, project, tool, args, sink, notify, as) {
   const cwd = projectDir(ws, project);
   if (as && /^(terraform|tflocal)$/.test(tool)) throw new UserError('Terraform needs broad permissions, so it runs as Admin here. Set "Run as" back to Admin.');
+  const azure = ws.cloud === 'azure';
+  if (tool === 'az') {
+    if (!AZURE_ENABLED) throw new UserError(AZURE_HOW);
+    if (!azure) throw new UserError('This workspace is set to AWS. Pick Azure at the top of the page to use the Azure CLI.');
+    checkAz(args);
+    if (!args.some((a) => ['--help', '-h', '--version', '-v'].includes(a))) { await requireEngine(ws); await signIn(ws); }
+    return exec(AZ_BIN, args, { cwd, env: azureEnv(ws), emit: sink, timeout: 300_000 });
+  }
+  if (azure && /^(aws|awslocal)$/.test(tool)) throw new UserError('This workspace is set to Azure. Pick AWS at the top of the page to use the AWS CLI.');
   if (tool === 'aws' || tool === 'awslocal') {
     checkAws(args);
     await requireEngine(ws);
@@ -200,26 +278,32 @@ async function runTool(ws, project, tool, args, sink, notify, as) {
     return f ? 0 : 1;
   }
   if (tool === 'help') {
-    sink('Commands: aws ..., terraform ..., ls, cat <file>\nPipes: | grep, | head, | tail, | sort, | wc -l\nEverything runs in your project folder against the simulated account.\n');
+    sink(`Commands: ${azure ? 'az' : 'aws'} ..., terraform ..., ls, cat <file>\nPipes: | grep, | head, | tail, | sort, | wc -l\nEverything runs in your project folder against the simulated ${azure ? 'subscription' : 'account'}.\n`);
     return 0;
   }
-  throw new UserError(`"${tool}" is not available. This console runs aws, terraform, ls, cat and help.`);
+  throw new UserError(`"${tool}" is not available. This console runs ${azure ? 'az' : 'aws'}, terraform, ls, cat and help.`);
 }
 async function requireEngine(ws) {
-  if (!(await engineHealth(ws.engine)).up) throw new UserError(`${ENGINES[ws.engine].label} is not answering yet. It can take up to a minute to start. Try again shortly.`, 503);
+  const space = spaceOf(ws);
+  if (!(await engineHealth(space)).up) throw new UserError(`${space === 'azure' ? 'The simulated Azure engine' : ENGINES[space].label} is not answering yet. It can take up to a minute to start. Try again shortly.`, 503);
 }
 
 async function runTerraform(ws, project, args, emit, notify) {
   checkTf(args);
   const cwd = projectDir(ws, project), key = `${ws.name}/${project}`, cmd = args[0];
   if (running.has(key)) throw new UserError('Terraform is already running in this project.', 409);
-  for (const f of listFiles(cwd)) checkFile(f.name, f.content);
+  // A download command could have put a file here that the editor would have refused.
+  const strange = fs.readdirSync(cwd).find((f) => /\.tf(\.json)?$/.test(f) && !f.startsWith('simulator_') && (!FILE.test(f) || f.endsWith('.tf.json')));
+  if (strange) throw new UserError(`Remove ${strange} first. Only .tf files with plain names are allowed.`);
+  const files = listFiles(cwd); for (const f of files) checkFile(f.name, f.content);
+  const other = ws.cloud === 'azure' ? 'aws' : 'azurerm', code = files.filter((f) => f.name.endsWith('.tf')).map((f) => f.content.replace(/^\s*(#|\/\/).*$/gm, '')).join('\n');
+  if (new RegExp(`^\\s*(resource|data)\\s+"${other}_`, 'm').test(code)) throw new UserError(ws.cloud === 'azure' ? 'This project has aws_ resources, but the workspace is set to Azure. Pick AWS at the top of the page, or use azurerm_ resources.' : AZURE_ENABLED ? 'This project has azurerm_ resources, but the workspace is set to AWS. Pick Azure at the top of the page to run them.' : AZURE_HOW);
   if (TF_NEEDS_ENGINE.includes(cmd)) await requireEngine(ws);
   if (['apply', 'destroy'].includes(cmd) && !args.includes('-auto-approve') && !args.includes('--auto-approve')) {
     emit(`This console cannot answer the yes/no question, so add -auto-approve:\n  terraform ${cmd} -auto-approve\nRun terraform plan first and read it. That is your chance to say no.\n`);
     return 1;
   }
-  writeOverride(cwd, ENGINES[ws.engine].url);
+  writeOverrideFor(ws, cwd);
   const extra = ['init', 'plan', 'apply', 'destroy', 'import', 'refresh'].includes(cmd) ? ['-input=false'] : [];
   if (running.has(key)) throw new UserError('Terraform is already running in this project.', 409);
   const placeholder = { kill() {} };

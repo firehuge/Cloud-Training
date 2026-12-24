@@ -1,6 +1,6 @@
 // Turns the topology into SVG. Layout is automatic, so the picture always matches the account.
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
-const cut = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));
+export const clip = (s, n) => (String(s).length > n ? String(s).slice(0, n - 1) + '…' : String(s));
 
 const C = { net: '#8f7be8', compute: '#f08a35', storage: '#5fae4b', id: '#e0566f', ops: '#e0569f', data: '#4d7fe0', edge: '#5b9bea' };
 const GLYPH = {
@@ -9,16 +9,16 @@ const GLYPH = {
   s3: [C.storage, 'M5 6h14l-2 13H7zM5 6c0-3 14-3 14 0'], upload: [C.storage, 'M12 17V5M7 10l5-5 5 5M5 20h14'], alb: [C.net, 'M4 12h5M9 12l7-6h4M9 12h11M9 12l7 6h4'], dns: [C.edge, 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18M3 12h18M12 3c-5 5-5 13 0 18M12 3c5 5 5 13 0 18'],
   vpce: [C.net, 'M4 12h6M14 12h6M10 8v8M14 8v8'], pcx: [C.net, 'M4 9h16M4 15h16M7 6L4 9l3 3M17 12l3 3-3 3'], rds: [C.data, 'M5 7c0-4 14-4 14 0v10c0 4-14 4-14 0zM5 7c0 4 14 4 14 0M5 12c0 4 14 4 14 0'], ddb: [C.data, 'M5 6h14v12H5zM5 10h14M5 14h14M10 6v12'],
   sqs: [C.ops, 'M4 8h4v8H4zM10 8h4v8h-4zM16 8h4v8h-4z'], sns: [C.ops, 'M5 12h5M10 12l8-6M10 12h9M10 12l8 6'], acm: [C.id, 'M7 11h10v8H7zM9 11V8a3 3 0 0 1 6 0v3'], waf: [C.id, 'M4 5h16v14H4zM4 10h16M4 15h16M12 5v5M8 10v5M16 10v5M12 15v4'],
-  tgw: [C.net, 'M12 12L5 5M12 12l7-7M12 12l-7 7M12 12l7 7M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0'], iam: [C.id, 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M5 20c0-8 14-8 14 0'], logs: [C.ops, 'M5 5h14M5 10h14M5 15h9M5 20h6'],
+  tgw: [C.net, 'M12 12L5 5M12 12l7-7M12 12l-7 7M12 12l7 7M9 12a3 3 0 1 0 6 0 3 3 0 0 0-6 0'], iam: [C.id, 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8M5 20c0-8 14-8 14 0'], rg: [C.edge, 'M4 7h6l2 2h8v10H4zM4 11h16'], vnet: [C.net, 'M8 8l-4 4 4 4M16 8l4 4-4 4M9 12h.5M12 12h.5M15 12h.5'], nic: [C.net, 'M4 8h16v8H4zM8 16v3M12 16v3M16 16v3'], vault: [C.id, 'M12 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8M12 12v8M12 16h4M12 19h3'], logs: [C.ops, 'M5 5h14M5 10h14M5 15h9M5 20h6'],
 };
 export const icon = (k, x, y, size = 24) => { const [c, d] = GLYPH[k] || GLYPH.vpc; return `<svg x="${x}" y="${y}" width="${size}" height="${size}" viewBox="-3 -3 30 30" aria-hidden="true"><rect x="-3" y="-3" width="30" height="30" rx="6" fill="${c}"/><path d="${d}" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>`; };
 
-const SUB_W = 296, CHIP_W = 134, CHIP_H = 44, GAP = 14;
+export const SUB_W = 296, CHIP_W = 134, CHIP_H = 44, GAP = 14;
 export function layout(t, { showDefault = false } = {}) {
   const pos = {}, out = [], edges = [], under = [];
   const at = (id, x, y, w, h) => { pos[id] = { x: x + w / 2, y: y + h / 2, w, h, box: [x, y, x + w, y + h] }; };
   const node = (id, cls, x, y, w, h, inner, label) => { at(id, x, y, w, h); out.push(`<g class="node ${cls}" data-id="${esc(id)}" tabindex="0" role="button" aria-label="${esc(label)}"><rect x="${x}" y="${y}" width="${w}" height="${h}" rx="7"/>${inner}</g>`); };
-  const chip = (id, kind, x, y, title, sub, dot, w = CHIP_W) => node(id, '', x, y, w, CHIP_H, `${icon(kind, x + 7, y + 9, 26)}<text x="${x + 40}" y="${y + 19}" font-size="12" font-weight="600">${esc(cut(title, Math.floor((w - 50) / 6.8)))}</text><text class="m" x="${x + 40}" y="${y + 34}">${esc(cut(sub, Math.floor((w - 44) / 6.7)))}</text>${dot ? `<circle cx="${x + w - 9}" cy="${y + 9}" r="4" fill="var(--${dot})"/>` : ''}`, `${kind} ${title}`);
+  const chip = (id, kind, x, y, title, sub, dot, w = CHIP_W) => node(id, '', x, y, w, CHIP_H, `${icon(kind, x + 7, y + 9, 26)}<text x="${x + 40}" y="${y + 19}" font-size="12" font-weight="600">${esc(clip(title, Math.floor((w - 50) / 6.8)))}</text><text class="m" x="${x + 40}" y="${y + 34}">${esc(clip(sub, Math.floor((w - 44) / 6.7)))}</text>${dot ? `<circle cx="${x + w - 9}" cy="${y + 9}" r="4" fill="var(--${dot})"/>` : ''}`, `${kind} ${title}`);
 
   const used = new Set([...(t.dbs || []).map((d) => d.vpc), ...t.endpoints.map((e) => e.vpc), ...t.instances.map((i) => i.vpc), ...t.albs.map((a) => a.vpc), ...t.nats.map((n) => n.vpc), ...t.tgws.flatMap((g) => g.attachments.map((a) => a.vpc))]);
   const vpcs = t.vpcs.filter((v) => !v.isDefault || showDefault || used.has(v.id));
@@ -40,18 +40,18 @@ export function layout(t, { showDefault = false } = {}) {
         return [i.id, 'ec2', i.name, i.publicIp || i.privateIp, i.state !== 'running' ? 'warn' : h.includes('unhealthy') ? 'bad' : 'good'];
       }), ...t.dbs.filter((d) => d.subnet === s.id).map((d) => [d.id, 'rds', d.name, `${d.engine}:${d.port}`, d.publicAccess ? 'bad' : 'good']), ...t.endpoints.filter((e) => e.type === 'Interface' && e.subnets[0] === s.id).map((e) => [e.id, 'vpce', e.name || e.svc, `${e.svc} endpoint`])];
       const h = 36 + Math.max(items.length ? 0 : 12, Math.ceil(items.length / 2) * (CHIP_H + 8));
-      node(s.id, s.public ? 'subPub' : 'subPri', sx, sy, SUB_W, h, `<text x="${sx + 10}" y="${sy + 21}" font-size="12" font-weight="600">${esc(cut(s.name || s.id, 21))}</text><text class="m" text-anchor="end" x="${sx + SUB_W - 10}" y="${sy + 21}">${esc(s.cidr)}</text>${items.length ? '' : `<text class="s" x="${sx + 10}" y="${sy + 38}">${s.public ? 'Public' : 'Private'}, ${esc(s.az)}</text>`}`, `${s.public ? 'Public' : 'Private'} subnet ${s.name || s.id} ${s.cidr}`);
+      node(s.id, s.public ? 'subPub' : 'subPri', sx, sy, SUB_W, h, `<text x="${sx + 10}" y="${sy + 21}" font-size="12" font-weight="600">${esc(clip(s.name || s.id, 21))}</text><text class="m" text-anchor="end" x="${sx + SUB_W - 10}" y="${sy + 21}">${esc(s.cidr)}</text>${items.length ? '' : `<text class="s" x="${sx + 10}" y="${sy + 38}">${s.public ? 'Public' : 'Private'}, ${esc(s.az)}</text>`}`, `${s.public ? 'Public' : 'Private'} subnet ${s.name || s.id} ${s.cidr}`);
       items.forEach(([id, k, title, sub, dot], i) => chip(id, k, sx + 9 + (i % 2) * (CHIP_W + 10), sy + 32 + Math.floor(i / 2) * (CHIP_H + 8), title, sub, dot));
       colY[c] += h + 12;
     }
     let py = Math.max(...colY, cy + (subs.length ? 0 : 30)) + 2, px = X + GAP;
     if (!subs.length) out.push(`<text class="s" x="${X + GAP}" y="${cy + 14}">No subnets yet. Drop one here.</text>`);
     const pill = (id, k, text) => { const pw = 34 + text.length * 6.4; if (px + pw > X + w - GAP) { px = X + GAP; py += 32; } node(id, 'pill', px, py, pw, 26, `${icon(k, px + 4, py + 4, 18)}<text x="${px + 27}" y="${py + 17}" font-size="11.5">${esc(text)}</text>`, text); px += pw + 7; };
-    for (const g of t.sgs.filter((q) => q.vpc === v.id && q.name !== 'default')) pill(g.id, 'sg', cut(g.name, 20) + ports(g));
+    for (const g of t.sgs.filter((q) => q.vpc === v.id && q.name !== 'default')) pill(g.id, 'sg', clip(g.name, 20) + ports(g));
     for (const e of t.endpoints.filter((q) => q.vpc === v.id && (q.type !== 'Interface' || !q.subnets.length))) pill(e.id, 'vpce', `${{ s3: 'S3', dynamodb: 'DynamoDB' }[e.svc] || e.svc} endpoint`);
-    for (const r of t.rts.filter((q) => q.vpc === v.id && (!q.main || q.routes.length > 1))) pill(r.id, 'route', cut(r.name || (r.main ? 'main routes' : r.id), 22));
+    for (const r of t.rts.filter((q) => q.vpc === v.id && (!q.main || q.routes.length > 1))) pill(r.id, 'route', clip(r.name || (r.main ? 'main routes' : r.id), 22));
     const H = py + 26 + GAP - Y; at(v.id, X, Y, w, H);
-    out[slot] = `<g class="node vpcBox" data-id="${esc(v.id)}" tabindex="0" role="button" aria-label="VPC ${esc(v.name)} ${esc(v.cidr)}"><rect x="${X}" y="${Y}" width="${w}" height="${H}" rx="10"/>${icon('vpc', X + 10, Y + 9, 22)}<text x="${X + 38}" y="${Y + 25}" font-size="13" font-weight="700">${esc(cut(v.name || v.id, 24))}</text><text class="m" text-anchor="end" x="${X + w - 14}" y="${Y + 25}">${esc(v.cidr)}</text></g>`;
+    out[slot] = `<g class="node vpcBox" data-id="${esc(v.id)}" tabindex="0" role="button" aria-label="VPC ${esc(v.name)} ${esc(v.cidr)}"><rect x="${X}" y="${Y}" width="${w}" height="${H}" rx="10"/>${icon('vpc', X + 10, Y + 9, 22)}<text x="${X + 38}" y="${Y + 25}" font-size="13" font-weight="700">${esc(clip(v.name || v.id, 24))}</text><text class="m" text-anchor="end" x="${X + w - 14}" y="${Y + 25}">${esc(v.cidr)}</text></g>`;
     pos[v.id].y = Y + 20;
     if (igw) { const gx = X + w / 2 - 15; node(igw.id, '', gx, Y - 15, 30, 30, icon('igw', gx + 2, Y - 13, 26), 'Internet gateway'); }
     x += w + 40; rowH = Math.max(rowH, H); maxX = Math.max(maxX, x - 40);
@@ -93,11 +93,13 @@ export function layout(t, { showDefault = false } = {}) {
 }
 function ports(g) {
   const p = [...new Set(g.ingress.map((r) => (r.proto === '-1' ? 'all' : r.proto === 'icmp' ? 'ping' : r.from === r.to ? r.from : `${r.from}-${r.to}`)))];
-  return p.length ? ' :' + cut(p.slice(0, 4).join(','), 16) : ' (closed)';
+  return p.length ? ' :' + clip(p.slice(0, 4).join(','), 16) : ' (closed)';
 }
 
 export class Canvas {
-  constructor(svg, onSelect) {
+  /** draw turns a topology into a picture. The Azure page hands in its own. */
+  constructor(svg, onSelect, draw = layout) {
+    this.draw = draw;
     this.svg = svg; this.onSelect = onSelect; this.known = null; this.view = null; this.auto = true; this.marks = new Map(); this.dot = null;
     svg.addEventListener('wheel', (e) => { e.preventDefault(); const v = this.view, r = svg.getBoundingClientRect(), k = e.deltaY > 0 ? 1.12 : 1 / 1.12; if (v.w * k > 9000 || v.w * k < 200) return; const p = this.point(e); v.x = p.x - (p.x - v.x) * k; v.y = p.y - (p.y - v.y) * k; v.w *= k; v.h *= k; this.auto = false; this.apply(); void r; }, { passive: false });
     let drag = null;
@@ -126,7 +128,7 @@ export class Canvas {
   }
   clearTrace() { this.run = null; this.marks.clear(); this.dot?.remove(); this.dot = null; for (const n of this.svg.querySelectorAll('.hit-ok,.hit-no')) n.classList.remove('hit-ok', 'hit-no'); }
   render(t, opts) {
-    this.model = layout(t, opts);
+    this.model = this.draw(t, opts);
     this.svg.innerHTML = this.model.svg;
     const ids = Object.keys(this.model.pos);
     if (this.known) for (const n of this.svg.querySelectorAll('.node')) if (!this.known.has(n.dataset.id)) n.classList.add('new');

@@ -42,3 +42,23 @@ Rebranded from Cloud Packet Tracer to **Cloud Simulator** and expanded `app/` in
 - **Labs 8–12 (12 total auto-verified labs):** Private S3 VPC Endpoint + IAM least privilege, Three-tier Web -> RDS/DynamoDB SG chaining, Event-driven SQS -> Lambda + DLQ, Multi-VPC Peering & CIDR overlap, and Senior Production Outage Capstone (DNS + TLS + WAF + ALB + SG + routes).
 - **Progress Dashboard + Workspace Export/Import** (JSON or ZIP).
 - **Verification:** 26/26 unit, 94/94 headless Chrome UI (0 console errors, 0 external requests), 223/223 LocalStack 4.14.0 API (with real Lambda execution), all Moto 5.2.7 labs/checks passing, and 93/93 post-deploy checks after `deploy-ubuntu.sh --here`.
+
+## Phase 2 — Cloud Simulator v2.1 (2026-12-24)
+Added **Azure** to the web app, next to AWS. It is optional: `./install.sh --clouds aws,azure`. The default install is still AWS only and starts no Azure container.
+- **Real Azure CLI 2.94.1 and Terraform with `azurerm` 5.16.0** against the simulator `floci/floci-az:0.20.0`. Each workspace has its own simulated subscription. A local gateway answers the real Azure host names and refuses all other addresses.
+- **6 Azure labs and an Azure Sandbox:** virtual network, storage, virtual machine and NSG, Key Vault, managed identity, and a broken load-balanced site to repair.
+- **Cloud switch** at the top of the page, with an Azure canvas, resource forms, packet trace, subnet calculator and CLI examples.
+- **Cert Prep for AZ-900 and AZ-104:** 49 original questions (24 and 25) with every option explained, domain filters, a timed mock exam, study notes and links to labs. It works without the Azure simulator.
+- **Server sizing** table in both READMEs.
+- **Fixed:** the Reset button in the sandbox window did nothing after you confirmed it. This also affected AWS in v2.0.
+- **Verification on the installed containers:** 32/32 unit; Azure labs, `az` commands and workspace separation 171/171; Azure browser test 102/102; AWS-only install browser test 25/25; AWS browser test 94/94 on both an AWS-only and an AWS and Azure install; AWS labs on LocalStack 4.14.0 (with real Lambda execution) and Moto 5.2.7 500/500. 0 console errors and 0 external requests in every browser test. Also checked: turning Azure on and off again on a running install, uninstall, and an offline install from a bundle.
+
+## Phase 2 — Cloud Simulator v2.2 (2026-12-24)
+Easier installation, updates from the web page, and an optional PIN for each workspace.
+- **One-line install** for a new server: `curl -fsSL https://raw.githubusercontent.com/firehuge/Cloud-Training/main/app/bootstrap.sh | sudo bash`. Add `-s -- --clouds aws,azure` for Azure. It installs Docker CE, Compose and other missing tools on Ubuntu, Debian, Fedora, RHEL and Rocky Linux, opens the ports in `ufw` or `firewalld`, and sets SELinux labels on the shared folders.
+- **Updates button:** checks GitHub Releases, verifies an Ed25519 signature and SHA-256 checksum, installs with live progress, and puts the previous version back if the new one does not start. Also on the command line as `cloud-simulator-update`, with `--from` for servers without internet.
+- **Workspace PIN:** optional, 4 to 8 digits, stored only as a salted scrypt hash. Workspaces without a PIN work as before.
+- **`install.sh --keep-settings`** keeps the certificate, host name and ports of the last run.
+- **Security:** Terraform file functions with a literal absolute, `~` or `..` path are refused, because they could read another workspace's files.
+- **Verification:** 42/42 unit; Updates window and PIN browser test 58/58; AWS browser test 94/94 on Fedora 44 and on Ubuntu 24.04; Azure browser test 102/102 on Fedora 44. 0 console errors in those runs. On both systems: one-line install, running it again, an update from the web page, and a broken release that was rolled back. Tampered, wrongly signed and older releases were refused.
+- **Not tested yet:** SELinux in enforcing mode, Debian, RHEL and Rocky Linux, and an offline update that also loads an image bundle.

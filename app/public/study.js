@@ -67,3 +67,69 @@ export const NOTES = {
     'Multi-site active/active: both sides serve traffic. Close to zero, and the most expensive.'],
     pick: [['Lowest cost, hours are fine', 'Backup and restore'], ['Core ready, servers off', 'Pilot light'], ['Small copy always running', 'Warm standby'], ['Almost no downtime', 'Multi-site active/active']] },
 };
+
+// The same for the Azure exams.
+export const AZURE_NOTES = {
+  basics: { labs: [], points: [
+    'IaaS: you run the operating system. PaaS: you bring the code. SaaS: you only use the product.',
+    'Public cloud: at the provider. Private cloud: only for you. Hybrid cloud: both, connected.',
+    'High availability keeps things up when something breaks. Scalability means you can add capacity. Elasticity adds and removes it by itself.',
+    'Scale up: a bigger machine. Scale out: more machines.'],
+    pick: [['"Without managing servers"', 'PaaS or serverless'], ['"Runs for seconds when something happens"', 'Azure Functions'], ['"Some systems must stay on site"', 'Hybrid cloud']] },
+  shared: { labs: ['azure-lab3', 'azure-lab5'], points: [
+    'Always yours: data, devices, accounts and who has access. Always Microsoft: buildings, network and physical servers.',
+    'On a VM you patch the operating system. With App Service or Azure SQL Database, Azure does that.'],
+    pick: [['Patches inside a VM', 'You'], ['Patches of the hypervisor', 'Microsoft'], ['NSG rules', 'You']] },
+  governance: { labs: ['azure-lab1'], points: [
+    'The order is management group, subscription, resource group, resource. Access and policy are inherited downward.',
+    'Azure Policy checks how resources are set up. Role-based access control decides who may do something. Locks stop deletes or changes, even by an Owner.',
+    'Policy effects: audit reports, deny refuses, modify and deployIfNotExists repair. Existing resources need a remediation task.',
+    'Resources do not inherit tags from their group by themselves.',
+    'Bicep and ARM templates describe resources in a file. what-if shows the changes first, as terraform plan does.'],
+    pick: [['"Only in these regions"', 'Azure Policy'], ['"Nobody may delete this"', 'Delete lock'], ['"Servers outside Azure"', 'Azure Arc']] },
+  billing: { labs: [], points: [
+    'The pricing calculator estimates before you build. Cost Management shows what you spend. Budgets warn you, but they do not stop anything by themselves.',
+    'Reservations and savings plans: a lower price for a commitment of one or three years. Spot VMs: cheap, but Azure can take them back.',
+    'Data coming in is free. Data going out to the internet or between regions is generally billed.',
+    'Tags let you split the bill by department or project.'],
+    pick: [['Work that can be interrupted', 'Spot VMs'], ['Runs day and night for years', 'Reservation or savings plan'], ['Cost of each department', 'Tags and Cost Management']] },
+  security: { labs: ['azure-lab4', 'azure-lab5'], points: [
+    'Microsoft Entra ID says who you are. Azure roles say what you may do with resources. A role assignment is who, which role and where.',
+    'Owner does everything. Contributor does everything except giving access. Reader looks. User Access Administrator gives access.',
+    'Reader on a storage account does not open the blobs. That takes a data role, such as Storage Blob Data Reader.',
+    'A managed identity gives an app an account without a password for you to look after.',
+    'Key Vault: soft delete lets you undo a delete, and purge protection makes sure nobody can cut that time short.'],
+    pick: [['App needs access to Azure services', 'Managed identity'], ['Second factor only in some cases', 'Conditional Access'], ['Passwords, keys, certificates', 'Key Vault']] },
+  storage: { labs: ['azure-lab2'], points: [
+    'LRS: one datacenter. ZRS: three zones. GRS: a second region. GZRS: zones and a second region. RA- in front: you can always read the second region.',
+    'Tiers: Hot, Cool (30 days minimum), Cold (90 days), Archive (180 days, offline, hours to bring back).',
+    'Lifecycle rules move and delete blobs by age. Versioning and snapshots keep old content. Soft delete brings back what was deleted.',
+    'A SAS gives limited access for a limited time. A stored access policy lets you end a service SAS early. A user delegation SAS uses Entra ID instead of the account key.'],
+    pick: [['Survive a lost region', 'GRS or GZRS'], ['Undo an overwrite', 'Versioning or a snapshot'], ['File share for many servers', 'Azure Files'], ['Give one supplier access for a week', 'SAS']] },
+  compute: { labs: ['azure-lab3'], points: [
+    'Stopped from inside: compute is still billed. Deallocated: it is not. Disks are billed in both cases.',
+    'Scale sets add and remove identical VMs. App Service scales the plan, and all apps in the plan share it.',
+    'Deployment slots need the Standard tier or higher. A swap puts a warm version live.',
+    'Container Instances: one container, quickly. Container Apps: several services that scale, also to zero. AKS: full Kubernetes.'],
+    pick: [['"Test, then go live without downtime"', 'Deployment slot'], ['"Add VMs when CPU is high"', 'Scale set with autoscale'], ['"Size is not offered"', 'Deallocate first']] },
+  network: { labs: ['azure-lab1', 'azure-lab3', 'azure-lab6'], points: [
+    'Azure keeps five addresses in every subnet. A /24 leaves 251.',
+    'NSG rules run by priority, lowest number first, and the first match decides. Subnet and network card must both allow the traffic.',
+    'Peering is not transitive, needs both sides, and does not work with overlapping ranges.',
+    'Probes come from the AzureLoadBalancer tag. A Deny rule that blocks them takes healthy servers out.',
+    'A service endpoint still uses the public address of the service. A private endpoint gives it an address in your subnet.',
+    'VPN: encrypted over the internet. ExpressRoute: a private circuit.'],
+    pick: [['Web traffic with path rules or a WAF', 'Application Gateway'], ['TCP or UDP in one region', 'Load Balancer'], ['SSH without a public IP', 'Azure Bastion'], ['Send everything through a firewall', 'User-defined route']] },
+  monitor: { labs: ['azure-lab6'], points: [
+    'Metrics are numbers over time. Logs go to a Log Analytics workspace, where you query them with KQL.',
+    'The Activity log shows who changed a resource. Resource logs need a diagnostic setting before they are kept.',
+    'An alert rule says when. An action group says who hears about it and what runs.',
+    'Network Watcher: IP flow verify checks NSGs, Next hop checks routes, Connection troubleshoot checks the whole path.',
+    'Service Health is about Azure. Advisor is about how you use it.'],
+    pick: [['"Who deleted the VM?"', 'Activity log'], ['"Which NSG rule blocks this?"', 'IP flow verify'], ['"Planned maintenance"', 'Service Health']] },
+  dr: { labs: [], points: [
+    'Availability set: 99.95 percent, against rack faults and updates. Availability zones: 99.99 percent, against the loss of a datacenter.',
+    'Azure Backup restores data from an earlier moment. Site Recovery keeps a copy of VMs ready in another region.',
+    'RPO: how much data you can lose, measured in time. RTO: how long you can be down.'],
+    pick: [['Loss of a datacenter', 'Availability zones'], ['Loss of a region', 'Site Recovery'], ['File deleted last week', 'Azure Backup']] },
+};

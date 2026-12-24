@@ -18,6 +18,9 @@ services:
       # LocalStack starts one container per Lambda function, which needs the Docker socket.
       # Remove this line if you do not want that: only Lambda on LocalStack stops working.
       - /var/run/docker.sock:/var/run/docker.sock
+    # Where Docker enforces SELinux on containers, a labelled container may not use that socket.
+    # LocalStack already controls Docker through it, so this gives it nothing more.
+    security_opt: ["label=disable"]
 
   # Simulated AWS, engine 2. Free, and it includes load balancers, which free LocalStack does not.
   moto:
@@ -29,7 +32,7 @@ services:
 
   web:
     build: .
-    image: cloud-packet-tracer-web:2.0.0
+    image: cloud-packet-tracer-web:2.2.0
     restart: unless-stopped
     ports:
       - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8088}:8088"
@@ -41,6 +44,9 @@ services:
       TF_CONCURRENCY: ${TF_CONCURRENCY:-2}
     volumes:
       - packet-tracer-data:/data
+      # The web app leaves update requests here, and the updater on the host answers with its progress.
+      # The app has no other access to the host. The z label is for SELinux and does nothing elsewhere.
+      - ./update-trigger:/data/update-trigger:z
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
 

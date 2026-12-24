@@ -5,7 +5,7 @@ Free, open cloud training tools built to feel like **"Cisco Packet Tracer for cl
 This repository has two parts:
 
 1. **Offline single-file HTML simulators** for **AWS, Azure, Google Cloud, and Oracle Cloud (OCI)**. Download one file and open it in any browser. Nothing to install, no server, no cloud account, and no internet connection needed.
-2. **Cloud Simulator interactive web app** (`app/`), a Dockerized Linux server app that runs the **real AWS CLI and real Terraform** against isolated, simulated AWS accounts, with hands-on labs and certification prep.
+2. **Cloud Simulator interactive web app** (`app/`), a Dockerized Linux server app that runs **real Terraform, the real AWS CLI and the real Azure CLI** against isolated, simulated AWS accounts and Azure subscriptions, with hands-on labs and certification prep.
 
 ## Repository structure
 
@@ -26,7 +26,7 @@ Cloud-Training/
 | [`azure/`](azure/) | Offline HTML simulator | Azure |
 | [`gcp/`](gcp/) | Offline HTML simulator | Google Cloud |
 | [`oci/`](oci/) | Offline HTML simulator | Oracle Cloud (OCI) |
-| [`app/`](app/) | Interactive web app (Linux installer or containers) | **AWS** (plus a 4-cloud Cross-Cloud Translator) |
+| [`app/`](app/) | Interactive web app (Linux installer or containers) | **AWS and Azure** (plus a 4-cloud Cross-Cloud Translator) |
 | [`docs/`](docs/) | Design notes and changelog | All |
 
 ---
@@ -71,14 +71,15 @@ That is all. There is nothing to install, no server, and no dependencies, and th
 
 ![Cloud Simulator: the capstone lab with a 200 OK and a valid certificate](app/preview-app.png)
 
-The web app, **Cloud Simulator**, goes beyond the in-browser simulations: trainees type **real Terraform and real AWS CLI commands**, and the app runs them against an isolated **simulated AWS account**. It then draws the result as a live topology and traces packets and web requests hop by hop. No AWS account, keys, or bill is involved.
+The web app, **Cloud Simulator**, goes beyond the in-browser simulations: trainees type **real Terraform, AWS CLI and Azure CLI commands**, and the app runs them against an isolated **simulated AWS account or Azure subscription**. It then draws the result as a live topology and traces packets and web requests hop by hop. No cloud account, keys, or bill is involved.
 
 - **Real AWS CLI + real Terraform** (`init`, `plan`, `apply`, `destroy`) against two switchable simulated AWS engines, **LocalStack 4.14.0** and **Moto 5.2.7**.
-- **12 auto-verified hands-on labs**, from a first VPC to a senior production-outage capstone, each with **Check** buttons that inspect the real simulated resources.
-- **Cert Prep Center** for **AWS Cloud Practitioner (CLF-C02)** and **Solutions Architect Associate (SAA-C03)**: 68 original practice questions with explanations, study notes, a timed mock exam, and readiness scores.
+- **Azure, when you turn it on** with `./install.sh --clouds aws,azure`: the real Azure CLI and the `azurerm` Terraform provider against **floci-az 0.20.0**, with a cloud switch at the top of the page.
+- **18 auto-verified hands-on labs**: 12 for AWS, from a first VPC to a senior production-outage capstone, and 6 for Azure (network, storage, virtual machine and NSG, Key Vault, managed identity, load balancer troubleshooting). Each lab comes with **Check** buttons that inspect the real simulated resources.
+- **Cert Prep Center** for **AWS Cloud Practitioner (CLF-C02)** and **Solutions Architect Associate (SAA-C03)**, and for **Azure Fundamentals (AZ-900)** and **Azure Administrator (AZ-104)**: 117 original practice questions (68 AWS, 49 Azure) with explanations, study notes, a timed mock exam, and readiness scores.
 - **Cross-Cloud Translator**: 35 cloud services mapped side by side across AWS, Azure, GCP, and OCI, with CLI commands and Terraform resources.
 - **IAM Policy Evaluator** and **Run as**: Allow / Explicit Deny / Implicit Deny with the exact deciding statement.
-- **Multi-user workspaces**: each trainee picks a workspace name and gets a separate simulated account, Terraform files, and progress. An optional shared password protects the site.
+- **Multi-user workspaces**: each trainee picks a workspace name and gets a separate simulated account, Terraform files, and progress. An optional PIN protects one workspace, and an optional shared password protects the site.
 - **Progress Dashboard** with workspace export/import (JSON or ZIP).
 - Live topology canvas, packet and web page tracer with TLS/WAF, CloudWatch log viewer, and subnet calculator.
 
@@ -91,24 +92,64 @@ Full details are in [`app/README.md`](app/README.md).
 | | AWS | Azure | Google Cloud | Oracle Cloud (OCI) |
 |---|---|---|---|---|
 | Offline HTML simulators | Yes | Yes | Yes | Yes |
-| Interactive web app (`app/`) | **Yes** | Roadmap | Roadmap | Roadmap |
+| Interactive web app (`app/`) | **Yes** | **Yes** (optional) | Roadmap | Roadmap |
 
-The four offline HTML simulators cover **AWS, Azure, GCP, and OCI**. The interactive **Cloud Simulator web app currently supports AWS only** for hands-on CLI and Terraform work, plus the Cross-Cloud Translator, which covers all four clouds.
+The four offline HTML simulators cover **AWS, Azure, GCP, and OCI**. The interactive **Cloud Simulator web app supports AWS and Azure** for hands-on CLI and Terraform work, plus the Cross-Cloud Translator, which covers all four clouds. AWS is on by default. Azure is off until you install with `--clouds aws,azure`.
 
-**Planned:** interactive backend support for **Azure, GCP, and OCI** in the web app. Azure and Google Cloud have partial local emulators (for example Azurite for Azure Storage, and Google's Pub/Sub, Firestore, and Cloud Storage emulators) that can be combined with lightweight local API mocks. OCI has no LocalStack-style emulator, so its core networking, compute, and IAM flows would use a focused mock backend.
+**Planned:** interactive support for **GCP and OCI** in the web app. Google Cloud has partial local emulators (for example for Pub/Sub, Firestore, and Cloud Storage) that can be combined with lightweight local API mocks. OCI has no LocalStack-style emulator, so its core networking, compute, and IAM flows would use a focused mock backend.
 
 ---
 
 ## Installing the web app (Linux server or containers)
 
-The web app can be installed **two ways**: with a **turnkey installer that runs straight on a Linux server**, or **directly in containers** with Docker Compose.
+**One-line install on a new Ubuntu or Fedora server.** It installs Docker and everything else that is missing, opens the firewall ports, and starts the app.
 
-- The installer is **Linux-based** and has been **tested in a lab** (Ubuntu 24.04 LTS). Other distributions are on the test matrix below.
+AWS only:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/firehuge/Cloud-Training/main/app/bootstrap.sh | sudo bash
+```
+
+AWS and Azure:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/firehuge/Cloud-Training/main/app/bootstrap.sh | sudo bash -s -- --clouds aws,azure
+```
+
+Then open `https://<server-ip>/`. You can also run the [installer from a clone](#option-a-turnkey-linux-server-installer-installsh) or use [Docker Compose yourself](#option-b-run-directly-in-containers-docker-compose).
+
+- The installer is for **Linux**. What was tested on which distribution is in the [matrix below](#linux-os-compatibility-matrix).
 - The default is **HTTPS on port 443**, using a **self-signed internal TLS certificate** created automatically by Caddy. You can switch to a corporate certificate or Let's Encrypt later by re-running the installer.
 - Plain **HTTP on port 80 redirects to HTTPS** on 443. Use `--http-port none` if port 80 is blocked.
 - The internal app port **8088** and LocalStack port **4566** are bound to **`127.0.0.1`**, so outside users can only reach **port 443**. Moto stays internal to Docker.
 
-**Requirements:** a Linux server with Docker Engine and the Docker Compose plugin (2.24 or newer), plus `curl`. Allow about 6 GB of disk for the container images.
+**Requirements:** a Linux server with systemd, internet access and `sudo`. Allow about 6 GB of disk for the container images, or about 8 GB with Azure.
+
+**What the one-line install does**
+
+- Installs what is missing: `git`, `curl`, `openssl`, Docker CE and the Compose plugin, from Docker's own package repository. A Docker that is already installed is kept.
+- Uses Docker, not Podman. Podman itself stays installed, but the `podman-docker` package is removed because it takes over the `docker` command.
+- Starts Docker now and at every boot, and adds your user to the `docker` group. Members of that group can control the whole server.
+- Opens the web ports in `ufw` or `firewalld` when one of them is active.
+- Puts the project in `/opt/cloud-simulator`. Choose another folder with `--dir /srv/cloud-simulator`.
+
+Every `install.sh` option works after `-s --`, for example `--password 'choose-a-password'` or `--domain cloudsim.corp.local`. Run the same line again to update; settings and saved work are kept. To read the script first, open [`app/bootstrap.sh`](app/bootstrap.sh).
+
+### Updating
+
+Press **Updates** at the top of the page, then **Check for updates**. **Install update** downloads the new release from GitHub, checks its Ed25519 signature and checksum, and shows the progress. Saved work and settings are kept. If the new version does not start, the previous one is put back.
+
+On the server you can do the same with `sudo cloud-simulator-update`. For servers without internet, see [offline updates](app/README.md#updates). Anyone who can open the page can start an update to a newer signed release; install with `--no-updater` to turn the button off.
+
+### Server sizing
+
+| Server | Install with | Trainees at the same time |
+|---|---|---|
+| 4 vCPU, 8 GB RAM | `--concurrency 2` | About 10 to 20 |
+| 8 vCPU, 16 GB RAM | `--concurrency 4` (or `5`) | About 30 to 50 |
+| 16 vCPU, 32 GB RAM | `--concurrency 8` | About 75 to 100 or more |
+
+These are planning estimates, not load-test results. Each active Terraform run needs about 400 to 700 MB of memory and 1 to 2 vCPUs for about 10 to 30 seconds; `--concurrency` limits how many run at once and the rest wait in a queue. `floci-az` uses only about 55 MB, but Lambda functions on LocalStack run in containers of their own and use more memory and disk. More detail is in [`app/README.md`](app/README.md#server-sizing).
 
 ### Option A: Turnkey Linux server installer (`./install.sh`)
 
@@ -120,10 +161,20 @@ cd Cloud-Training/app
 **Default: HTTPS on 443 with a self-signed internal certificate**
 
 ```bash
-./install.sh
+sudo ./install.sh
 ```
 
+With `sudo` it also installs Docker and other missing tools, and the service behind **Install update**. Without `sudo` it installs no packages and stops if something is missing.
+
 Then open `https://<server-ip>/`. Browsers show a warning for the self-signed certificate until you trust Caddy's root certificate or install your own certificate. The installer's last lines show how to copy the root certificate out of the container.
+
+**AWS and Azure**
+
+```bash
+./install.sh --clouds aws,azure
+```
+
+This also works on a server that is already installed. Saved work is kept, and the choice is remembered.
 
 **443-only firewall (do not open port 80)**
 
@@ -145,7 +196,7 @@ Then open `https://<server-ip>/`. Browsers show a warning for the self-signed ce
 ./install.sh --domain cloudsim.example.com --letsencrypt
 ```
 
-**Air-gapped or offline server.** On an internet-connected computer, build one bundle (about 1 GB):
+**Air-gapped or offline server.** On an internet-connected computer, build one bundle (about 1 GB, or 1.2 GB with `--clouds aws,azure`):
 
 ```bash
 ./install.sh --bundle cloud-simulator-bundle.tar.gz
@@ -207,6 +258,8 @@ services:
 
 To keep the Docker socket away from LocalStack, add `-f docker-compose.no-sock.yml` (only running Lambda on LocalStack stops working).
 
+To add Azure, add `-f docker-compose.azure.yml` (last in the list).
+
 **Local development: plain HTTP on port 8088**
 
 ```bash
@@ -219,21 +272,21 @@ docker compose up -d --build
 
 | Operating system | Status | Notes |
 |---|---|---|
-| Ubuntu 24.04 LTS | **Tested in lab** | HTTPS 443, Docker Engine, UFW |
+| Ubuntu 24.04 LTS | **Tested** | One-line install, HTTPS 443, own certificate, UFW, update and rollback |
 | Ubuntu 22.04 LTS | Planned / Untested | |
-| Debian 12 (Bookworm) | Planned / Untested | |
-| Rocky Linux 9 / RHEL 9 | Planned / Untested | |
+| Fedora 44 | **Tested, except SELinux enforcing** | One-line install with Podman present, HTTPS 443, firewalld, AWS and Azure, update and rollback |
+| Debian 12 (Bookworm) | Untested | The installer supports it |
+| Rocky Linux 9 / RHEL 9 | Untested | The installer supports it |
 | Amazon Linux 2023 | Planned / Untested | |
-| Fedora Server | Planned / Untested | |
 
-The installer targets Linux with Docker Engine and the Compose plugin. Additional Linux distributions will be tested and verified as lab resources are added. Windows and macOS are not supported by the installer at this time (the containers themselves are standard Docker images).
+Ubuntu 24.04 and Fedora 44 were tested as full systemd systems in isolated namespaces on one computer, not on separate servers. Additional Linux distributions will be tested and verified as lab resources are added. Windows and macOS are not supported by the installer at this time (the containers themselves are standard Docker images).
 
 ### Before you share it
 
 - There is **no login by default**. Set a password (`--password`) if people you do not know can reach the server.
-- **Workspaces are not private.** Anyone who knows a workspace name can open it.
+- **Workspaces are open unless they have a PIN.** Anyone who knows a workspace name can open it. To stop that, click the workspace name at the top right and set a PIN of 4 to 8 digits. It keeps classmates out of each other's work; it is not a strong password.
 - Keep it on your internal network. It is a training tool, not a hardened public service.
-- Terraform providers come from a local mirror limited to the AWS, archive, and random providers, so `terraform init` works offline.
+- Terraform providers come from a local mirror limited to the AWS, archive, and random providers (plus `azurerm` when Azure is on), so `terraform init` works offline.
 
 ---
 

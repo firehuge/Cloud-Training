@@ -1,0 +1,85 @@
+// Drives the Azure side of the page in headless Chrome like a trainee, and fails on any console or page error.
+// The server needs --clouds aws,azure. With OFF=1 it needs an AWS-only server, and checks how the page explains that.
+// BASE=http://127.0.0.1:8088 CHROME=/usr/bin/google-chrome SHOTS=/tmp/shots node test/ui-azure.mjs
+import fs from 'node:fs';
+import { chromium } from 'playwright-core';
+import { QUESTIONS } from '../public/questions.js';
+
+const BASE = process.env.BASE || 'http://127.0.0.1:8088', SHOTS = process.env.SHOTS, name = 'uiaz-' + Date.now().toString(36);
+const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+const page = await browser.newPage({ viewport: { width: 1280, height: 800 } }), problems = [], outside = [];
+page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) problems.push('console: ' + m.text()); });
+page.on('pageerror', (e) => problems.push('page: ' + e.message));
+page.on('request', (r) => { if (!r.url().startsWith(BASE) && !/^(data|about|blob):/.test(r.url())) outside.push(r.url()); });
+let passed = 0, failed = 0;
+const check = (n, ok, info = '') => { if (ok) passed++; else { failed++; console.log('  FAIL', n, String(info).slice(0, 600)); } };
+const shot = async (n) => { if (SHOTS) { fs.mkdirSync(SHOTS, { recursive: true }); await page.screenshot({ path: SHOTS + '/' + n + '.png' }); } };
+const idle = async (ms = 400_000) => { await page.waitForTimeout(200); await page.waitForFunction(() => document.getElementById('stopBtn').hidden, null, { timeout: ms }); await page.waitForTimeout(900); };
+const view = (v) => page.click('#views [data-view=' + v + ']');
+const fits = async (n) => check(n + ': nothing spills off the page', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.documentElement.scrollHeight <= innerHeight + 1));
+const node = (text) => page.locator('#canvas .node', { hasText: text }).last();
+const out = async () => (await page.locator('#out').textContent()).trim();
+const run = async (line) => { await page.fill('#cmd', line); await page.press('#cmd', 'Enter'); await idle(); };
+const tf = async (c) => { await page.click('#tfbar [data-tf="' + c + '"]'); await idle(); check('terraform ' + c, /Done$/.test(await out()), (await out()).slice(-500)); };
+const add = async (type, o) => { await page.click('#palette [data-new=' + type + ']'); for (const [k, v] of Object.entries(o)) { const el = page.locator('dialog [name=' + k + ']'); if ((await el.evaluate((n) => n.tagName)) === 'SELECT') await el.selectOption(v); else await el.fill(v); } await page.click('dialog button.primary'); await idle(); check('palette: ' + type, /Created$/.test(await out()), (await out()).slice(-500)); };
+const cloud = async (c) => { await page.click('#clouds [data-cloud=' + c + ']'); await page.waitForFunction((x) => document.body.dataset.cloud === x && document.querySelectorAll('.lab').length > 6, c); await page.waitForTimeout(900); };
+const cert = page.locator('#certView'), choose = async (list) => { for (const i of list) await cert.locator('.question input[value="' + i + '"]').check(); };
+const answer = async (right) => { const id = await cert.locator('.question').getAttribute('data-q'), q = QUESTIONS.find((x) => x.id === id); await choose(right ? q.correct : q.options.map((_, i) => i).filter((i) => !q.correct.includes(i)).slice(0, q.correct.length)); return q; };
+
+async function certPrep() {
+  check('Azure exams are offered', (await cert.locator('[data-exam]').allTextContents()).join() === 'Azure Fundamentals AZ-900,Azure Administrator AZ-104', (await cert.locator('[data-exam]').allTextContents()).join());
+  let q = await answer(true); check('an AZ-900 question', q.exam === 'az900'); await cert.locator('[data-answer]').click(); await cert.locator('.result.good').waitFor(); check('every option is explained', (await cert.locator('.question em').count()) === q.options.length); await fits('Azure cert prep');
+  await cert.locator('[data-exam=az104]').click();
+  for (const [d, n] of [['identity', 6], ['storage', 4], ['compute', 6], ['network', 5], ['monitor', 4]]) { await cert.locator('[data-set=domain]').selectOption(d); check('AZ-104 domain ' + d, (await cert.locator('.qhead').textContent()).includes('of ' + n), await cert.locator('.qhead').textContent()); }
+  await cert.locator('[data-set=domain]').selectOption('network'); q = await answer(false); await cert.locator('[data-answer]').click(); await cert.locator('.result.bad').waitFor(); await cert.locator('.handson').waitFor(); check('hands-on link names the Azure lab', (await cert.locator('.handson').textContent()) === 'Practice this hands-on -> Azure Lab ' + q.lab.slice(9)); await shot('az-cert');
+  await cert.locator('[data-mock]').click(); check('AZ-104 clock: 20 questions at 2 minutes', /^40:00|^39:5/.test(await page.locator('#examClock').textContent())); await fits('Azure mock');
+  for (let i = 0; i < 20; i++) { await cert.locator('.dots [data-go="' + i + '"]').click(); await answer(i > 1); } await cert.locator('[data-finish]').click(); await cert.locator('.domGrid').waitFor(); check('mock result', /AZ-104 mock exam: 90%/.test(await cert.locator('h3').first().textContent())); check('mock review explains all', (await cert.locator('details.review').count()) === 20);
+  await cert.locator('[data-tab=notes]').click(); check('Azure study notes', (await cert.locator('[data-study]').count()) === 10 && /AzureLoadBalancer/.test(await cert.textContent())); await cert.locator('[data-track=aws]').click(); check('AWS study notes', (await cert.locator('[data-study]').count()) === 9 && /Savings Plans/.test(await cert.textContent())); await cert.locator('[data-track=azure]').click(); await cert.locator('[data-tab=practice]').click();
+  return q;
+}
+
+try {
+  await page.goto(BASE); await page.fill('dialog input', name); await page.click('dialog button.primary'); await page.waitForSelector('.lab'); await page.waitForTimeout(900);
+  check('starts on AWS', (await page.locator('.lab').count()) === 13 && await page.locator('#clouds [data-cloud=aws][aria-pressed=true]').count());
+  if (process.env.OFF) {
+    await page.click('#clouds [data-cloud=azure]'); const off = page.locator('#cloudOff'); await off.waitFor(); check('explains how to turn Azure on', /\.\/install\.sh --clouds aws,azure/.test(await off.textContent()), await off.textContent()); check('stays on AWS', (await page.locator('.lab').count()) === 13 && await page.locator('#clouds [data-cloud=aws][aria-pressed=true]').count()); await fits('Azure is off'); await shot('az-off');
+    await off.locator('[data-x]').click(); check('the message closes', await off.isHidden()); await page.click('#clouds [data-cloud=azure]'); await off.locator('[data-cert]').click(); await cert.locator('.question').waitFor(); await certPrep();
+    await cert.locator('[data-exam=az104]').click(); await cert.locator('[data-set=domain]').selectOption('network'); await answer(true); await cert.locator('[data-answer]').click(); await cert.locator('.handson').click(); await off.waitFor(); check('a hands-on link explains it too', await off.isVisible());
+    await view('build'); await page.waitForTimeout(500); check('AWS still works', await page.locator('#empty').isVisible());
+  } else {
+    await cloud('azure'); check('six labs and the Azure Sandbox', (await page.locator('.lab').count()) === 7 && /Azure Sandbox/.test(await page.locator('.lab').last().textContent())); check('engine is up', await page.locator('#engineDot.up').count() && /floci-az 0\.20\.0/.test(await page.locator('#engineName').textContent()));
+    check('AWS-only tabs are hidden', await page.locator('#views [data-view=iam]').isHidden() && await page.locator('#views [data-view=logs]').isHidden()); check('empty subscription has a hint', /Azure subscription is empty/.test(await page.locator('#empty').textContent())); await fits('Azure start'); await shot('az-empty');
+    // the palette, with drag and drop
+    await page.click('[data-side=palette]'); await add('group', { name: 'rg-shop' }); check('group on the canvas', await node('rg-shop').count());
+    await add('vnet', { group: { label: 'rg-shop' }, name: 'vnet-shop', cidr: '10.70.0.0/16' }); await add('nsg', { name: 'nsg-shop' }); await add('rule', { priority: '200' });
+    await page.locator('#palette [data-new=subnet]').dragTo(page.locator('.vpcBox', { hasText: 'vnet-shop' })); check('drop picks the network and a free range', (await page.locator('dialog [name=cidr]').inputValue()) === '10.70.0.0/24', await page.locator('dialog [name=cidr]').inputValue()); await page.fill('dialog [name=name]', 'front'); await page.locator('dialog [name=nsg]').selectOption({ label: 'nsg-shop' }); await page.click('dialog button.primary'); await idle();
+    check('subnet with its NSG on the canvas', /NSG nsg-shop/.test(await node('front').textContent())); await add('storage', {}); await add('container', {}); await add('vault', {}); await add('identity', {}); await shot('az-palette'); await fits('Azure palette');
+    for (const [text, want] of [['rg-shop', /Resource group/], ['vnet-shop', /10\.70\.0\.0\/16/], ['nsg-shop :80', /allow-http/], ['container,', /Public blobs/], ['kv-', /Add a secret/], ['id-app', /None, so it may do nothing/]]) { await node(text).click({ position: { x: 14, y: 14 } }); await page.waitForTimeout(250); check('inspector: ' + text, want.test(await page.locator('#drawer').textContent()), await page.locator('#drawer').textContent()); }
+    await shot('az-inspect'); await node('id-app').click(); await page.click('#drawer [data-del]'); await page.click('dialog button.primary'); await idle(); check('delete from the inspector', !(await page.locator('#canvas .node', { hasText: 'id-app' }).count()));
+    // the CLI and the subnet calculator
+    await view('cli'); check('Azure CLI page', /Azure CLI/.test(await page.locator('#cliView h2').textContent())); await fits('Azure CLI'); await page.click('#cliView [data-cmd^="az group list"]'); await page.press('#cmd', 'Enter'); await idle(); check('az runs from the page', /rg-shop/.test(await out()) && /Done$/.test(await out()), (await out()).slice(-400)); await shot('az-cli');
+    await run('aws s3 ls'); check('aws is refused with a reason', /set to Azure/.test(await out())); await view('cidr'); check('subnet calculator speaks Azure', /Default gateway/.test(await page.locator('#cidrView').textContent()) && /1 virtual network/.test(await page.locator('#cHit').textContent()), await page.locator('#cHit').textContent()); await shot('az-cidr');
+    // lab 3 through the interface: broken, fixed, traced
+    await view('build'); await page.click('[data-side=labs]'); await page.click('[data-lab=azure-lab3]'); await page.waitForTimeout(700); check('the editor shows the lab file', /nsg-web/.test(await page.inputValue('#code')) && /Azure Lab 3/.test(await page.locator('#labs h2').textContent()) && /Azure Lab 3/.test(await page.locator('#conProject').textContent())); await fits('Azure terraform');
+    for (const c of ['init', 'fmt', 'validate', 'plan', 'apply -auto-approve']) await tf(c);
+    await view('build'); await page.click('#fit'); check('VM is drawn in its subnet', await node('vm-web').count()); check('public IP is drawn', await node('pip-web').count()); await shot('az-lab3');
+    const visit = async (want) => { await page.click('#labs [data-n="2"] [data-url]'); await page.waitForFunction((w) => document.querySelector('.verdict')?.textContent.includes(w), want, { timeout: 20_000 }); await page.waitForSelector('.hops li:last-child:visible'); await page.waitForTimeout(700); };
+    await visit('ERR_CONNECTION_TIMED_OUT'); check('the trace stops at the NSG', /NSG nsg-web/.test(await page.locator('.hops li').last().textContent()) && await page.locator('#canvas .hit-no').count()); await shot('az-blocked'); await fits('Azure trace');
+    await page.click('#labs [data-n="3"] [data-cmd]'); await page.press('#cmd', 'Enter'); await idle(); await visit('200 OK'); check('the page loads', /Hello from Azure/.test(await page.frameLocator('#drawer iframe').locator('body').textContent())); check('the VM turned green', await page.locator('#canvas .hit-ok', { hasText: 'vm-web' }).count()); await shot('az-page');
+    await page.click('#labs [data-check]'); await page.waitForFunction(() => document.querySelectorAll('.step.done').length >= 3); check('progress is marked', true); await shot('az-lab3-progress');
+    await page.reload(); await page.waitForSelector('.step.done'); check('a reload stays in Azure and in the lab', (await page.locator('body').getAttribute('data-cloud')) === 'azure' && /Azure Lab 3/.test(await page.locator('#labs h2').textContent())); await page.waitForTimeout(900);
+    // Cert Prep and its link to a lab, also across clouds
+    await view('cert'); await cert.locator('.question').waitFor(); const q = await certPrep(); await cert.locator('[data-exam=az104]').click(); await cert.locator('[data-set=domain]').selectOption('network'); await answer(true); await cert.locator('[data-answer]').click(); await cert.locator('.handson').click(); await page.waitForFunction((n) => document.querySelector('#labs h2')?.textContent.startsWith('Azure Lab ' + n + '.'), q.lab.slice(9)); check('hands-on link opens the Azure lab', true);
+    await view('cert'); await cert.locator('[data-track=aws]').click(); for (;;) { const a = await answer(true); if (a.lab) { await cert.locator('[data-answer]').click(); break; } await cert.locator('[data-move="1"]').click(); } await cert.locator('.handson').click(); await page.waitForFunction(() => document.body.dataset.cloud === 'aws' && /^Lab \d/.test(document.querySelector('#labs h2')?.textContent || '')); await page.waitForTimeout(900); check('a link to an AWS lab switches to AWS', await page.locator('#views [data-view=iam]').isVisible());
+    await view('progress'); await page.waitForSelector('.labTable [data-lab=azure-lab6]'); check('progress lists 12 AWS and 6 Azure labs, and four exams', (await page.locator('.labTable [data-lab]').count()) === 18 && (await page.locator('#progressView [data-exam]').count()) === 4); await shot('az-progress'); await fits('progress');
+    await page.click('.labTable [data-lab=azure-lab1]'); await page.waitForFunction(() => document.body.dataset.cloud === 'azure' && /^Azure Lab 1\./.test(document.querySelector('#labs h2')?.textContent || '')); await page.waitForTimeout(900); check('progress opens an Azure lab', true); check('Azure work is still there', await node('vm-web').count());
+    // reset touches this cloud only
+    await page.click('#wsButton'); await page.click('dialog [data-reset]'); await page.waitForFunction(() => /Start over/.test(document.querySelector('dialog h2')?.textContent || '')); await page.click('dialog button.primary'); await page.waitForFunction(() => !document.getElementById('empty').hidden && !document.querySelector('#canvas .groupBox'), null, { timeout: 30_000 }).catch(() => {}); check('reset gives an empty subscription', !(await page.locator('#canvas .groupBox').count()));
+    for (const [w, h] of [[1024, 768], [1920, 1080]]) { await page.setViewportSize({ width: w, height: h }); for (const v of ['build', 'terraform', 'cli', 'cidr', 'cert', 'progress']) { await view(v); await page.waitForTimeout(400); await fits(v + ' at ' + w + 'x' + h); check('tabs fit at ' + w, await page.evaluate(() => { const n = document.getElementById('views'); return n.scrollWidth <= n.clientWidth + 1; })); await shot('az-' + v + '-' + w); } }
+    await page.setViewportSize({ width: 1280, height: 800 }); await cloud('aws'); await view('build'); check('back to AWS', (await page.locator('.lab').count()) === 13 && await page.locator('#engine').isVisible() && await page.locator('#runAsBox').isVisible());
+    const before = await page.locator('#wsButton').textContent(); await page.click('#wsButton'); await page.click('dialog [data-reset]'); await page.waitForFunction(() => /Start over/.test(document.querySelector('dialog h2')?.textContent || '')); await page.click('dialog button.primary'); await page.waitForFunction((b) => document.getElementById('wsButton').textContent !== b, before, { timeout: 15_000 }).catch(() => {}); check('reset gives a new AWS account', (await page.locator('#wsButton').textContent()) !== before); await page.waitForTimeout(1500);
+    for (const w of [1024, 1280, 1920]) { await page.setViewportSize({ width: w, height: 800 }); await page.waitForTimeout(300); await fits('AWS header at ' + w); check('AWS tabs fit at ' + w, await page.evaluate(() => { const n = document.getElementById('views'), b = document.getElementById('wsButton'); return n.scrollWidth <= n.clientWidth + 1 && b.offsetWidth > 60; })); await shot('az-aws-' + w); }
+  }
+} catch (e) { check('run finished', false, e.stack); await shot('az-crash'); }
+check('no console or page errors', !problems.length, problems.join('\n')); check('no requests to other sites', !outside.length, outside.join('\n'));
+await browser.close(); console.log(passed + ' passed, ' + failed + ' failed'); process.exit(failed ? 1 : 0);

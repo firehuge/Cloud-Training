@@ -1,0 +1,11 @@
+[Unit]
+Description=Install a signed Cloud Simulator release that was requested in the web page
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Proxy settings of this server, if there are any
+EnvironmentFile=-/etc/environment
+ExecStart=/usr/local/sbin/cloud-simulator-update --request
+TimeoutStartSec=2h

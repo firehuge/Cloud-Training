@@ -5,5 +5,8 @@ node_modules/
 Caddyfile
 certs/
 .install-state
+.bundle-clouds
 *.tar.gz
 docker-compose.tls-no-http.yml
+update-trigger/
+.update-*

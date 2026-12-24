@@ -1,7 +1,7 @@
 import { esc } from './canvas.js';
 import { EXAMS, TOPICS, QUESTIONS } from './questions.js';
 import { grade, questionsFor, readiness, pickMock, mockSeconds } from './exam-core.js';
-import { NOTES } from './study.js';
+import { AZURE_NOTES, NOTES } from './study.js';
 import { ROWS, CERTS } from './crosscloud.js';
 
 const store = localStorage, byId = new Map(QUESTIONS.map((q) => [q.id, q])), LETTER = 'ABCDEF';
@@ -11,6 +11,9 @@ const CLOUDS = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', oci: 'Oracle C
 /** Cert Prep: practice questions, study notes and the cross-cloud translator. */
 export function certPage(el, { api, guard, openLab, confirmBox }) {
   const V = { tab: store.cptCert || 'practice', exam: store.cptExam || 'clf', domain: 'all', topic: 'all', show: 'all', at: 0, picks: [], shown: null, answers: {}, mocks: [], mock: null, result: null, find: '', group: 'all' };
+  if (!EXAMS[V.exam]) V.exam = 'clf';
+  const track = () => EXAMS[V.exam].cloud, examsOf = (cloud) => Object.entries(EXAMS).filter(([, e]) => e.cloud === cloud), notesOf = () => (track() === 'azure' ? AZURE_NOTES : NOTES);
+  const setExam = (exam) => { V.exam = store.cptExam = exam; V.domain = V.topic = 'all'; V.result = null; restart(); };
   let timer = null;
   const pool = () => questionsFor(V.exam, V.domain).filter((q) => (V.topic === 'all' || q.topic === V.topic) && (V.show === 'all' || (V.show === 'new' ? !V.answers[q.id] : V.answers[q.id] && !V.answers[q.id].ok)));
   let list = [];
@@ -18,7 +21,8 @@ export function certPage(el, { api, guard, openLab, confirmBox }) {
   const take = (r) => { V.answers = r.answers; V.mocks = r.mocks; };
   const domainName = (exam, id) => EXAMS[exam].domains.find((d) => d.id === id)?.name;
 
-  const labLink = (q) => (q.lab ? `<button class="handson" data-lab="${q.lab}">Practice this hands-on -&gt; Lab ${q.lab.slice(3)}</button>` : '');
+  const labLink = (q) => (q.lab ? labButton(q.lab) : '');
+  const labButton = (id) => `<button class="handson" data-lab="${id}">Practice this hands-on -&gt; ${id.replace(/^(azure-)?lab/, (_m, a) => (a ? 'Azure Lab ' : 'Lab '))}</button>`;
   /** One question. marked: show which options are right and why. */
   function card(q, picks, marked, name = 'q') {
     const many = q.correct.length > 1;
@@ -28,11 +32,11 @@ export function certPage(el, { api, guard, openLab, confirmBox }) {
 
   function scorePanel() {
     const e = EXAMS[V.exam], r = readiness(V.exam, V.answers), last = V.mocks.filter((m) => m.exam === V.exam).slice(-3).reverse();
-    return `<aside class="score"><h3>${e.code} readiness</h3><div class="big">${r.percent}%</div><p class="dim">${r.verdict}. ${r.tried} of ${r.total} questions tried.</p>${e.domains.map((d) => `<div class="dom"><span>${d.name}</span><span class="mono">${r.domains[d.id].right}/${r.domains[d.id].total}</span><div class="bar"><i style="width:${r.domains[d.id].percent}%"></i></div><small class="dim">${d.weight}% of the exam</small></div>`).join('')}<p class="dim">The share of questions you last answered correctly, weighted like the exam. AWS does not publish how it turns answers into a score. Aim for 80% or more here.</p>${last.length ? '<h3>Recent mock exams</h3>' + last.map((m) => `<div class="mockRow"><b class="${m.percent >= 80 ? 'good' : m.percent >= 60 ? 'warn' : 'bad'}">${m.percent}%</b><span>${m.right} of ${m.total} in ${clock(m.seconds)}</span></div>`).join('') : ''}${r.tried ? '<button class="ghost" data-clear>Clear my answers</button>' : ''}</aside>`;
+    return `<aside class="score"><h3>${e.code} readiness</h3><div class="big">${r.percent}%</div><p class="dim">${r.verdict}. ${r.tried} of ${r.total} questions tried.</p>${e.domains.map((d) => `<div class="dom"><span>${d.name}</span><span class="mono">${r.domains[d.id].right}/${r.domains[d.id].total}</span><div class="bar"><i style="width:${r.domains[d.id].percent}%"></i></div><small class="dim">${d.weight}% of the exam</small></div>`).join('')}<p class="dim">The share of questions you last answered correctly, weighted like the exam. ${e.cloud === 'azure' ? 'Microsoft' : 'AWS'} does not publish how it turns answers into a score. Aim for 80% or more here.</p>${last.length ? '<h3>Recent mock exams</h3>' + last.map((m) => `<div class="mockRow"><b class="${m.percent >= 80 ? 'good' : m.percent >= 60 ? 'warn' : 'bad'}">${m.percent}%</b><span>${m.right} of ${m.total} in ${clock(m.seconds)}</span></div>`).join('') : ''}${r.tried ? '<button class="ghost" data-clear>Clear my answers</button>' : ''}</aside>`;
   }
   function practice() {
     const e = EXAMS[V.exam], q = list[V.at], sel = (id, label, options, value) => `<label>${label} <select data-set="${id}">${options.map(([v, t]) => `<option value="${v}" ${v === value ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
-    return `<div class="filters">${sel('domain', 'Domain', [['all', 'All domains'], ...e.domains.map((d) => [d.id, d.name])], V.domain)}${sel('topic', 'Topic', [['all', 'All topics'], ...Object.entries(TOPICS)], V.topic)}${sel('show', 'Show', [['all', 'All questions'], ['new', 'Not tried yet'], ['wrong', 'Last answered wrong']], V.show)}<span class="grow"></span><button class="primary" data-mock>Start timed mock exam</button></div>
+    return `<div class="filters">${sel('domain', 'Domain', [['all', 'All domains'], ...e.domains.map((d) => [d.id, d.name])], V.domain)}${sel('topic', 'Topic', [['all', 'All topics'], ...Object.entries(TOPICS).filter(([k]) => questionsFor(V.exam).some((x) => x.topic === k))], V.topic)}${sel('show', 'Show', [['all', 'All questions'], ['new', 'Not tried yet'], ['wrong', 'Last answered wrong']], V.show)}<span class="grow"></span><button class="primary" data-mock>Start timed mock exam</button></div>
     <div class="cols"><section>${!q ? '<p class="dim">No questions match these filters. Change one of them to see more.</p>' : `<div class="qhead"><span>Question ${V.at + 1} of ${list.length}</span><span class="dim">${esc(domainName(q.exam, q.domain))}, ${esc(TOPICS[q.topic])}</span></div>${card(q, V.shown ? V.shown.picks : V.picks, !!V.shown)}<p class="result ${V.shown ? (V.shown.ok ? 'good' : 'bad') : ''}" role="status">${V.shown ? (V.shown.ok ? 'Correct.' : 'Not this time. The explanations show why.') : ''}</p><div class="row">${V.shown ? '' : '<button class="primary" data-answer disabled>Check answer</button>'}<button data-move="-1" ${V.at ? '' : 'disabled'}>Previous</button><button data-move="1" class="${V.shown ? 'primary' : ''}" ${V.at < list.length - 1 ? '' : 'disabled'}>Next</button>${V.shown ? labLink(q) : ''}</div>`}</section>${scorePanel()}</div>`;
   }
   function mockView() {
@@ -43,7 +47,7 @@ export function certPage(el, { api, guard, openLab, confirmBox }) {
     const { result: r, results, picks, exam } = V.result;
     return `<h3 style="font-size:16px">${EXAMS[exam].code} mock exam: ${r.percent}%</h3><p>${r.right} of ${r.total} correct in ${clock(r.seconds)}. ${r.percent >= 80 ? 'That is a comfortable result.' : r.percent >= 70 ? 'Close. The real pass mark is about this level, so build up some margin.' : 'Study the domains with the lowest bars, then try again.'}</p><div class="domGrid">${EXAMS[exam].domains.map((d) => { const x = r.domains[d.id]; return `<div class="dom"><span>${d.name}</span><span class="mono">${x.right}/${x.total}</span><div class="bar"><i style="width:${x.total ? (100 * x.right) / x.total : 0}%"></i></div></div>`; }).join('')}</div><div class="row"><button class="primary" data-mock>Another mock exam</button><button data-leave>Back to practice</button></div>${results.map((x, i) => { const q = byId.get(x.id); return `<details class="review" ${x.ok ? '' : 'open'}><summary><b class="${x.ok ? 'good' : 'bad'}">${x.ok ? 'Correct' : 'Wrong'}</b> ${i + 1}. ${esc(q.text)}</summary>${card(q, picks[x.id] || [], true, 'r' + i)}${labLink(q)}</details>`; }).join('')}`;
   }
-  const notes = () => `<div class="notes">${Object.entries(NOTES).map(([k, n]) => `<section><h3>${TOPICS[k]}</h3><ul>${n.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><table class="rules"><tr><th>When you read</th><th>Think of</th></tr>${n.pick.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table><div class="row"><button data-study="${k}">Practice questions</button>${n.labs.map((l) => `<button class="handson" data-lab="${l}">Practice this hands-on -&gt; Lab ${l.slice(3)}</button>`).join('')}</div></section>`).join('')}</div>`;
+  const notes = () => `<div class="notes">${Object.entries(notesOf()).map(([k, n]) => `<section><h3>${TOPICS[k]}</h3><ul>${n.points.map((p) => `<li>${esc(p)}</li>`).join('')}</ul><table class="rules"><tr><th>When you read</th><th>Think of</th></tr>${n.pick.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join('')}</table><div class="row"><button data-study="${k}">Practice questions</button>${n.labs.map(labButton).join('')}</div></section>`).join('')}</div>`;
   function sheet() {
     const words = V.find.toLowerCase().split(/\s+/).filter(Boolean), groups = [...new Set(ROWS.map((r) => r.group))];
     const rows = ROWS.filter((r) => (V.group === 'all' || r.group === V.group) && words.every((w) => JSON.stringify(r).toLowerCase().includes(w)));
@@ -67,22 +71,23 @@ export function certPage(el, { api, guard, openLab, confirmBox }) {
 
   function draw() {
     const inMock = !!V.mock;
-    el.innerHTML = `<div class="certHead"><h2>Cert Prep</h2><div class="seg" role="tablist">${[['practice', 'Practice'], ['notes', 'Study notes'], ['sheet', 'Cross-cloud translator']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${V.tab === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>${V.tab === 'practice' ? `<div class="seg">${Object.entries(EXAMS).map(([k, e]) => `<button data-exam="${k}" aria-pressed="${V.exam === k}" ${inMock ? 'disabled' : ''}>${e.name} ${e.code}</button>`).join('')}</div>` : ''}</div>${V.tab === 'practice' ? (V.mock ? mockView() : V.result ? resultView() : practice()) : V.tab === 'notes' ? notes() : sheet()}`;
+    el.innerHTML = `<div class="certHead"><h2>Cert Prep</h2><div class="seg" role="tablist">${[['practice', 'Practice'], ['notes', 'Study notes'], ['sheet', 'Cross-cloud translator']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${V.tab === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>${V.tab !== 'sheet' ? `<div class="seg" aria-label="Cloud of the exams">${[['aws', 'AWS'], ['azure', 'Azure']].map(([k, t]) => `<button data-track="${k}" aria-pressed="${track() === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>` : ''}${V.tab === 'practice' ? `<div class="seg">${examsOf(track()).map(([k, e]) => `<button data-exam="${k}" aria-pressed="${V.exam === k}" ${inMock ? 'disabled' : ''}>${e.name} ${e.code}</button>`).join('')}</div>` : ''}</div>${V.tab === 'practice' ? (V.mock ? mockView() : V.result ? resultView() : practice()) : V.tab === 'notes' ? notes() : sheet()}`;
     wire();
   }
   const on = (sel, fn) => { for (const b of el.querySelectorAll(sel)) b.onclick = guard(() => fn(b)); };
   function wire() {
     on('[data-tab]', (b) => { V.tab = store.cptCert = b.dataset.tab; draw(); el.scrollTop = 0; });
-    on('[data-exam]', (b) => { V.exam = store.cptExam = b.dataset.exam; V.domain = 'all'; V.result = null; restart(); draw(); });
+    on('[data-exam]', (b) => { setExam(b.dataset.exam); draw(); });
+    on('[data-track]', (b) => { if (b.dataset.track !== track()) setExam(examsOf(b.dataset.track)[0][0]); draw(); });
     on('[data-lab]', (b) => openLab(b.dataset.lab));
-    on('[data-study]', (b) => { V.topic = b.dataset.study; V.domain = V.show = 'all'; V.tab = store.cptCert = 'practice'; if (!pool().length) V.exam = V.exam === 'clf' ? 'saa' : 'clf'; restart(); draw(); el.scrollTop = 0; });
+    on('[data-study]', (b) => { V.topic = b.dataset.study; V.domain = V.show = 'all'; V.tab = store.cptCert = 'practice'; if (!pool().length) V.exam = store.cptExam = examsOf(track()).map(([k]) => k).find((k) => k !== V.exam); restart(); draw(); el.scrollTop = 0; });
     on('[data-mock]', startMock);
     on('[data-leave]', () => { V.result = null; restart(); draw(); });
     on('[data-move]', (b) => { V.at += Number(b.dataset.move); V.picks = []; V.shown = null; draw(); });
     on('[data-go]', (b) => { V.mock.at = Number(b.dataset.go); draw(); });
     on('[data-flag]', () => { const m = V.mock, id = m.qs[m.at].id; if (!m.flags.delete(id)) m.flags.add(id); draw(); });
     on('[data-finish]', async () => { const m = V.mock, open = m.qs.filter((q) => !m.picks[q.id]?.length).length; if (open && !(await confirmBox('Finish now?', `${open} question${open === 1 ? ' has' : 's have'} no answer yet and will count as wrong.`, 'Finish'))) return; await finish(); });
-    on('[data-clear]', async () => { if (!(await confirmBox('Clear your exam answers?', 'Your answers, mock exams and readiness for both exams are removed. Lab progress stays.', 'Clear'))) return; take(await api('/exam', { method: 'DELETE' })); restart(); draw(); });
+    on('[data-clear]', async () => { if (!(await confirmBox('Clear your exam answers?', 'Your answers, mock exams and readiness for all exams are removed. Lab progress stays.', 'Clear'))) return; take(await api('/exam', { method: 'DELETE' })); restart(); draw(); });
     on('[data-answer]', async () => { const q = list[V.at], picks = chosen(); const r = await api('/exam/answer', { method: 'POST', body: { id: q.id, picks } }); take(r); V.shown = { picks, ok: grade(q, picks) }; draw(); });
     for (const i of el.querySelectorAll('.question input:not(:disabled)')) i.onchange = () => {
       const q = byId.get(i.closest('.question').dataset.q), picks = chosen();
@@ -93,6 +98,8 @@ export function certPage(el, { api, guard, openLab, confirmBox }) {
     const f = el.querySelector('#sheetFind'); if (f) f.oninput = () => { V.find = f.value; const at = f.selectionStart; draw(); const n = el.querySelector('#sheetFind'); n.focus(); n.setSelectionRange(at, at); };
   }
   return {
+    /** The page switched clouds, so show that cloud's exams. A running mock exam is left alone. */
+    setCloud: (cloud) => { if (!V.mock && track() !== cloud) setExam(examsOf(cloud)[0][0]); },
     show: guard(async () => { take(await api('/exam')); if (!V.mock && !V.shown) { const keep = list[V.at]?.id; list = pool(); V.at = Math.max(0, list.findIndex((q) => q.id === keep)); } draw(); }),
     reset: () => { stopClock(); V.mock = V.result = null; V.answers = {}; V.mocks = []; restart(); },
     openExam: (exam) => { V.exam = store.cptExam = exam; V.tab = store.cptCert = 'practice'; V.domain = V.topic = V.show = 'all'; V.result = V.mock ? V.result : null; if (!V.mock) restart(); },

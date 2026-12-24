@@ -38,6 +38,11 @@ export function awsReserved(cidr) {
     [c.last, 'Broadcast (not supported in a VPC, still reserved)'],
   ].map(([n, why]) => ({ ip: intToIp(n), why }));
 }
+/** Azure keeps five as well, for other reasons. */
+export function azureReserved(cidr) {
+  const why = ['Network address', 'Default gateway', 'Azure DNS', 'Azure DNS', 'Broadcast (not supported in a VNet, still reserved)'];
+  return awsReserved(cidr).map((r, i) => ({ ...r, why: why[i] }));
+}
 export function splitCidr(cidr, newPrefix, limit = 256) {
   const c = parseCidr(cidr);
   if (!c || newPrefix < c.prefix || newPrefix > 32) return [];

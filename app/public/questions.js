@@ -1,14 +1,21 @@
 // The practice bank for Cert Prep. Every option has its own explanation, because knowing why the
 // others are wrong is most of the exam. Written for this app: these are not real exam questions.
 export const EXAMS = {
-  clf: { name: 'Cloud Practitioner', code: 'CLF-C02', questions: 65, minutes: 90, pass: 700, domains: [
+  clf: { cloud: 'aws', name: 'Cloud Practitioner', code: 'CLF-C02', questions: 65, minutes: 90, pass: 700, domains: [
     { id: 'concepts', name: 'Cloud Concepts', weight: 24 }, { id: 'security', name: 'Security and Compliance', weight: 30 },
     { id: 'tech', name: 'Cloud Technology and Services', weight: 34 }, { id: 'billing', name: 'Billing, Pricing, and Support', weight: 12 }] },
-  saa: { name: 'Solutions Architect Associate', code: 'SAA-C03', questions: 65, minutes: 130, pass: 720, domains: [
+  saa: { cloud: 'aws', name: 'Solutions Architect Associate', code: 'SAA-C03', questions: 65, minutes: 130, pass: 720, domains: [
     { id: 'secure', name: 'Design Secure Architectures', weight: 30 }, { id: 'resilient', name: 'Design Resilient Architectures', weight: 26 },
     { id: 'performing', name: 'Design High-Performing Architectures', weight: 24 }, { id: 'cost', name: 'Design Cost-Optimized Architectures', weight: 20 }] },
+  // Microsoft gives ranges for its weights and "40 to 60" questions. These are values inside those ranges that add up to 100.
+  az900: { cloud: 'azure', name: 'Azure Fundamentals', code: 'AZ-900', questions: 50, minutes: 45, pass: 700, domains: [
+    { id: 'concepts', name: 'Cloud concepts', weight: 28 }, { id: 'services', name: 'Azure architecture and services', weight: 39 },
+    { id: 'manage', name: 'Azure management and governance', weight: 33 }] },
+  az104: { cloud: 'azure', name: 'Azure Administrator', code: 'AZ-104', questions: 50, minutes: 100, pass: 700, domains: [
+    { id: 'identity', name: 'Identities and governance', weight: 24 }, { id: 'storage', name: 'Storage', weight: 19 }, { id: 'compute', name: 'Compute', weight: 24 },
+    { id: 'network', name: 'Virtual networking', weight: 19 }, { id: 'monitor', name: 'Monitor and maintain', weight: 14 }] },
 };
-export const TOPICS = { billing: 'Billing and pricing', shared: 'Shared responsibility', wellarch: 'Well-Architected', storage: 'Storage tiers and lifecycle', databases: 'Managed databases', network: 'Networking and hybrid', security: 'IAM and security', serverless: 'Serverless and decoupling', dr: 'Disaster recovery' };
+export const TOPICS = { billing: 'Billing and pricing', shared: 'Shared responsibility', wellarch: 'Well-Architected', storage: 'Storage tiers and lifecycle', databases: 'Managed databases', network: 'Networking and hybrid', security: 'IAM and security', serverless: 'Serverless and decoupling', dr: 'Disaster recovery', basics: 'Cloud basics and service types', governance: 'Governance and infrastructure as code', compute: 'Virtual machines and web apps', monitor: 'Monitoring and backup' };
 
 const list = [];
 /** right and wrong are lists of [answer, why]. */
@@ -239,5 +246,168 @@ q('saa-33', 'cost', 'serverless', 'lab6', 'A small service gets a few hundred re
 q('saa-34', 'cost', 'wellarch', null, 'Many instances look too large for their work. Which service recommends better sizes, based on real use?',
   [['AWS Compute Optimizer', 'It studies CloudWatch metrics and recommends instance types, volumes and Lambda memory sizes.']],
   [['AWS Pricing Calculator', 'It estimates prices for a design. It does not look at your servers.'], ['Amazon Inspector', 'It looks for vulnerabilities.'], ['AWS Artifact', 'It holds compliance reports.']]);
+
+// ---------- AZ-900: Cloud concepts ----------
+q('az900-01', 'concepts', 'shared', 'azure-lab5', 'A company moves its email to a SaaS product. Which task is still its own responsibility?',
+  [['Deciding which employees get an account', 'Accounts, access and data always stay with the customer, even with SaaS.']],
+  [['Installing updates on the mail servers', 'With SaaS the provider runs and updates the whole application.'], ['Replacing broken disks', 'Hardware is the job of the provider in every cloud model.'], ['Patching the operating system', 'The customer only does this with IaaS, such as virtual machines.']]);
+q('az900-02', 'concepts', 'shared', 'azure-lab3', 'You run a website on an Azure virtual machine. Which TWO tasks are yours?',
+  [['Patching the operating system inside the VM', 'A VM is IaaS: Azure runs the host, and you look after everything from the guest operating system up.'], ['Deciding which ports the network security group opens', 'Network rules are part of your configuration, so they are yours.']],
+  [['Replacing the physical server when it fails', 'Azure owns and repairs the hardware.'], ['Guarding the entrance of the datacenter', 'Physical security always belongs to Microsoft.'], ['Updating the hypervisor', 'The layer that runs the VMs belongs to Azure.']]);
+q('az900-03', 'concepts', 'billing', null, 'A team needs a large test environment for three days a month. Why is that cheaper in the cloud than on servers it buys?',
+  [['It pays only for the days it uses, as operating expense', 'Consumption-based pricing turns a big purchase up front into a small bill for real use.']],
+  [['Cloud servers are always cheaper per hour', 'Not always. A server that runs day and night for years can cost more in the cloud.'], ['Microsoft pays for test environments', 'Some offers have credits, but test resources are normally billed like any other.'], ['It becomes capital expense', 'It is the other way round: buying servers is capital expense.']]);
+q('az900-04', 'concepts', 'basics', null, 'A ticket shop adds servers by itself when a sale starts and removes them an hour later. What is this called?',
+  [['Elasticity', 'Capacity follows demand in both directions, without anyone stepping in.']],
+  [['High availability', 'That is about staying up when something breaks, not about following demand.'], ['Geo-distribution', 'That is about running close to users in different parts of the world.'], ['Governance', 'That is about rules for what people may create and how.']]);
+q('az900-05', 'concepts', 'basics', null, 'Developers want to publish a web app without looking after an operating system. Which kind of service fits best?',
+  [['Platform as a service (PaaS), such as App Service', 'You bring the code. Azure looks after the servers, the operating system and the runtime.']],
+  [['Infrastructure as a service (IaaS), such as a virtual machine', 'The team would have to patch and secure the operating system itself.'], ['Software as a service (SaaS), such as Microsoft 365', 'That is a finished product. You cannot publish your own app code on it.'], ['Colocation in a rented rack', 'Then the team owns even the hardware, the opposite of what it wants.']]);
+q('az900-06', 'concepts', 'basics', null, 'A hospital must keep patient records in its own building, but wants to use Azure for its public website and connect the two. Which model is this?',
+  [['Hybrid cloud', 'Private systems and a public cloud work together as one environment.']],
+  [['Public cloud', 'Then everything, including the records, would run at the provider.'], ['Private cloud', 'Then the website would run on the hospital\'s own equipment too.'], ['Community cloud', 'That is one environment shared by several organizations with the same needs.']]);
+q('az900-07', 'concepts', 'basics', null, 'A small piece of code runs for two seconds whenever someone uploads a photo, about 50 times a day. What fits best?',
+  [['Azure Functions on a consumption-based plan', 'Serverless code starts on an event, scales by itself, and costs nothing while it waits.']],
+  [['A virtual machine that runs all day', 'You would pay for almost 24 idle hours a day.'], ['A virtual machine scale set', 'It scales, but at least one VM would normally stand ready and has to be maintained.'], ['An Azure Kubernetes Service cluster', 'Far too much to run and to learn for one small task.']]);
+
+// ---------- AZ-900: Azure architecture and services ----------
+q('az900-08', 'services', 'dr', null, 'An application has to keep running when one whole datacenter in its region loses power. What should you use?',
+  [['Virtual machines in different availability zones', 'Zones are separate groups of datacenters in one region, each with its own power, cooling and network.']],
+  [['An availability set', 'It spreads VMs over racks inside one datacenter, so all of them go down together.'], ['A bigger virtual machine', 'Size does not help when the building has no power.'], ['A second resource group', 'A resource group is a folder for management. It says nothing about where things run.']]);
+q('az900-09', 'services', 'governance', 'azure-lab1', 'A project uses a network, two servers and a storage account. You want to delete all of it in one step when it ends. How do you organize it?',
+  [['Put everything in one resource group', 'Deleting the group deletes everything in it. Resources that live and die together belong together.']],
+  [['Give everything the same name prefix', 'Names help people, but you would still delete each resource by itself.'], ['Put each resource in its own subscription', 'That makes the clean-up longer, and splits the bill for no reason.'], ['Put everything in one availability zone', 'A zone is a physical location, not something you can delete.']]);
+q('az900-10', 'services', 'storage', 'azure-lab2', 'Files must survive the loss of a whole region, and must stay readable from the second region without waiting for a failover. Which redundancy do you pick?',
+  [['Read-access geo-redundant storage (RA-GRS)', 'It keeps copies in a second region and gives you an address there that you can always read from.']],
+  [['Locally redundant storage (LRS)', 'All three copies are in one datacenter.'], ['Zone-redundant storage (ZRS)', 'It survives the loss of a datacenter, but all copies are in one region.'], ['Geo-redundant storage (GRS)', 'The copies are in the second region, but you can only read them there after a failover.']]);
+q('az900-11', 'services', 'storage', 'azure-lab2', 'Old invoices have to be kept for seven years. Almost nobody opens them, and waiting some hours for one is fine. Which blob access tier costs least to store them?',
+  [['Archive', 'It has the lowest storage price. The file is offline, and bringing it back can take hours.']],
+  [['Hot', 'It has the highest storage price and the lowest price for reading. It is for files in daily use.'], ['Cool', 'Cheaper than Hot, but made for data you can open at once, so it costs more than Archive.'], ['Cold', 'Cheaper than Cool, yet still online, so it costs more than Archive.']]);
+q('az900-12', 'services', 'network', null, 'A bank wants a private connection from its office to Azure that does not cross the public internet. Which service is that?',
+  [['ExpressRoute', 'A connectivity provider links your network to Microsoft over a private circuit.']],
+  [['Site-to-site VPN', 'The traffic is encrypted, but it does travel over the internet.'], ['Virtual network peering', 'It connects two networks inside Azure, not an office.'], ['Azure DNS', 'It answers questions about names. It does not carry traffic.']]);
+q('az900-13', 'services', 'security', null, 'Employees should sign in once and then reach Microsoft 365, the Azure portal and other company apps. Which service does this?',
+  [['Microsoft Entra ID', 'It is the identity service behind Azure and Microsoft 365, and offers single sign-on to many other apps.']],
+  [['Azure Key Vault', 'It keeps secrets, keys and certificates. It does not sign people in.'], ['Azure Policy', 'It checks how resources are set up, not who a person is.'], ['A network security group', 'It filters network traffic by address and port.']]);
+q('az900-14', 'services', 'security', null, 'People should give a second proof of identity only when they sign in from outside the office. What do you use?',
+  [['Conditional Access', 'It looks at signals such as the location, then allows, blocks or asks for multifactor authentication.']],
+  [['A resource lock', 'It stops people from deleting or changing a resource. It has nothing to do with signing in.'], ['Azure role-based access control', 'It decides what someone may do after signing in, not how they prove who they are.'], ['Azure DDoS Protection', 'It protects public addresses against floods of traffic.']]);
+q('az900-15', 'services', 'network', 'azure-lab1', 'Servers in two Azure virtual networks have to talk to each other with private addresses. What is the simplest way?',
+  [['Virtual network peering', 'It joins the two networks over the Microsoft backbone, as long as their address ranges do not overlap.']],
+  [['A public IP address on every server', 'It would work only by opening the servers to the internet.'], ['A shared resource group', 'Resources in one group are not connected by that. Networks stay separate.'], ['A content delivery network', 'It brings web files closer to visitors. It does not join private networks.']]);
+q('az900-16', 'services', 'security', 'azure-lab4', 'An app needs a database password. Where should it be kept?',
+  [['In Azure Key Vault', 'The app fetches it when it needs it, access is controlled and logged, and you can change it in one place.']],
+  [['In the source code', 'Everyone who can read the code can read the password, and it stays in the history forever.'], ['In a tag on the database', 'Tags are plain text, visible to everybody who can see the resource.'], ['In a public blob container', 'Then the whole internet can read it.']]);
+
+// ---------- AZ-900: Azure management and governance ----------
+q('az900-17', 'manage', 'billing', null, 'You want to know what a new environment will cost before you build it. Which tool do you use?',
+  [['Azure pricing calculator', 'You pick services, sizes and regions, and it estimates the monthly bill.']],
+  [['Cost analysis in Microsoft Cost Management', 'It shows what existing resources have cost. There is nothing to analyze yet.'], ['Azure Service Health', 'It reports outages and maintenance, not prices.'], ['Azure Monitor', 'It collects metrics and logs of running resources.']]);
+q('az900-18', 'manage', 'governance', null, 'Company rules say that resources may only be created in two European regions. How do you enforce that?',
+  [['Assign an Azure Policy with the allowed locations', 'Policy checks every request, and refuses resources that break the rule.']],
+  [['Send everyone a document with the rules', 'People forget, and scripts do not read documents. Nothing is enforced.'], ['Give everyone the Reader role', 'Then nobody can create anything, in any region.'], ['Add a tag named region to each resource', 'A tag is only a label. It does not stop anyone.']]);
+q('az900-19', 'manage', 'governance', null, 'Administrators must be able to change a production database but not delete it by accident. What do you add?',
+  [['A Delete lock (CanNotDelete)', 'Changes still work, but a delete fails for everyone until someone removes the lock.']],
+  [['A ReadOnly lock', 'It also blocks changes, which the administrators need to make.'], ['A budget', 'It sends a warning about cost. It does not protect a resource.'], ['A network security group', 'It filters traffic. Deleting a resource is a management action, not traffic.']]);
+q('az900-20', 'manage', 'monitor', null, 'Which service gives you personal recommendations, for example to shut down virtual machines that are hardly used?',
+  [['Azure Advisor', 'It studies your resources and suggests improvements for cost, security, reliability, performance and operations.']],
+  [['Azure Service Health', 'It tells you about problems on the side of Azure, not about your own sizing.'], ['Azure Arc', 'It manages servers outside Azure from the portal.'], ['Microsoft Purview', 'It helps you find, classify and protect data.']]);
+q('az900-21', 'manage', 'monitor', null, 'Where do you see whether planned maintenance in Azure will touch the resources you use?',
+  [['Azure Service Health', 'It shows outages, maintenance and advisories for your own subscriptions, services and regions, and can send alerts.']],
+  [['Azure Advisor', 'It recommends improvements to your setup. It is not a maintenance calendar.'], ['The Azure pricing calculator', 'It only estimates costs.'], ['Microsoft Cost Management', 'It shows what you spend, not what Microsoft plans.']]);
+q('az900-22', 'manage', 'billing', null, 'Resources of several departments share one subscription. The finance team wants to see the cost of each department. What helps most?',
+  [['Tags with the department name', 'Cost Management can group and filter the bill by tag.']],
+  [['One availability zone per department', 'Zones are for surviving failures. The bill is not split that way.'], ['A resource lock per department', 'A lock protects against changes and does not appear in cost reports.'], ['A bigger subscription', 'Subscriptions have no size, and one more would not show who spent what by itself.']]);
+q('az900-23', 'manage', 'governance', 'azure-lab1', 'A team builds the same environment again and again, and small differences keep causing faults. What solves this?',
+  [['Infrastructure as code, such as Bicep files or ARM templates', 'The environment is described in a file, so every deployment gives the same result and changes can be reviewed.']],
+  [['A checklist for clicking through the portal', 'Better than nothing, but people still skip steps and type things wrong.'], ['A larger virtual machine size', 'Power does not remove differences between environments.'], ['Azure Service Health alerts', 'They report problems at Azure. The faults here come from manual work.']]);
+q('az900-24', 'manage', 'governance', null, 'A company wants to manage Linux servers in its own datacenter with the same policies as its Azure VMs. Which service extends Azure to them?',
+  [['Azure Arc', 'It gives servers and clusters outside Azure a place in Azure, so policy, tags and monitoring work on them too.']],
+  [['Azure Bastion', 'It gives safe RDP and SSH access to VMs in a virtual network.'], ['ExpressRoute', 'It is a private network connection. By itself it manages nothing.'], ['Azure Migrate', 'It helps to move servers to Azure. These servers are staying where they are.']]);
+
+// ---------- AZ-104: Identities and governance ----------
+q('az104-01', 'identity', 'security', 'azure-lab5', 'Dana has Reader on the subscription and Contributor on the resource group rg-web. What can she do?',
+  [['Change resources in rg-web, and only look at everything else', 'Roles add up and are inherited. The group gets Reader from above plus its own Contributor.']],
+  [['Only look at resources, because Reader is set at a higher level', 'A higher scope does not win. Azure adds the permissions of all assignments together.'], ['Change resources in the whole subscription', 'Contributor was only given on one resource group. It is inherited downward, not upward.'], ['Change resources in rg-web and give others access to it', 'Contributor cannot manage role assignments. That takes a role such as Owner.']]);
+q('az104-02', 'identity', 'security', 'azure-lab5', 'An app with a managed identity has to read blobs in one storage account. Which assignment follows least privilege?',
+  [['Storage Blob Data Reader on the storage account', 'It allows reading the data in that one account, and nothing more.']],
+  [['Contributor on the resource group', 'It can change and delete everything in the group, which is far more than reading.'], ['Reader on the storage account', 'Reader shows the settings of the account. It does not open the blobs inside.'], ['Storage Blob Data Owner on the subscription', 'It gives full control over the blobs in every storage account.']]);
+q('az104-03', 'identity', 'security', 'azure-lab5', 'A colleague must be able to give other people access to resources, but must not create or change the resources. Which built-in role fits best?',
+  [['User Access Administrator', 'It manages role assignments and can read resources, without the right to change them.']],
+  [['Owner', 'It can assign roles, but it can also change and delete every resource.'], ['Contributor', 'It is the reverse: it changes resources and cannot assign roles.'], ['Reader', 'It can only look. Assigning roles is a change.']]);
+q('az104-04', 'identity', 'governance', null, 'You are Owner of a resource group, but deleting a storage account in it fails with "ScopeLocked". What do you do?',
+  [['Remove the lock from the account, its resource group or its subscription, then delete it', 'Locks apply to everyone, Owners too, and are inherited from the levels above.']],
+  [['Ask for the Global Administrator role', 'The role is not the problem. A lock stops administrators as well.'], ['Delete it with the Azure CLI instead of the portal', 'Locks are checked by Azure Resource Manager, so every tool gets the same answer.'], ['Wait until the lock expires', 'Locks have no end date. They stay until someone removes them.']]);
+q('az104-05', 'identity', 'governance', null, 'Every resource must carry the tag costcenter of its resource group, including the hundreds that already exist. What do you do?',
+  [['Assign a policy with the modify effect and run a remediation task', 'Modify adds the tag to new resources, and the remediation task repairs the ones that were there before.']],
+  [['Assign a policy with the audit effect', 'Audit only reports what is wrong. It changes nothing.'], ['Assign a policy with the deny effect', 'Deny blocks new resources without the tag and leaves the existing ones as they are.'], ['Put the tag on the resource group and wait', 'Resources do not inherit tags from their group by themselves.']]);
+q('az104-06', 'identity', 'security', null, 'You want to try self-service password reset with the help desk before the whole company gets it. How do you set it up?',
+  [['Set self-service password reset to Selected and pick the help desk group', 'Only members of that group can use it. Later you change the setting to All.']],
+  [['Set it to All and tell only the help desk', 'Then everyone can use it at once, whether you told them or not.'], ['Give the help desk the Password Administrator role', 'That lets them reset the passwords of others. It does not test self-service.'], ['Create a second tenant for the help desk', 'Then they would need new accounts, and the test says little about the real tenant.']]);
+
+// ---------- AZ-104: Storage ----------
+q('az104-07', 'storage', 'storage', null, 'You gave a supplier a service SAS that is based on a stored access policy. The link has leaked. How do you end it without disturbing other users of the account?',
+  [['Delete the stored access policy on the container, or change its expiry', 'Every SAS that refers to the policy stops working, and nothing else is touched.']],
+  [['Regenerate both account keys', 'It works, but it also breaks every app and every other SAS that uses those keys.'], ['Delete the link from the email', 'Copies of the link keep working until the SAS expires.'], ['Turn on soft delete', 'It helps you to undo a delete. It does not take away access.']]);
+q('az104-08', 'storage', 'storage', 'azure-lab2', 'An app overwrites the same blob several times a day. You must be able to return to any earlier state without changing the app. What do you turn on?',
+  [['Blob versioning', 'Azure keeps the previous version by itself on every write, and you can restore any of them.']],
+  [['Geo-redundant storage', 'It copies the latest content to a second region, mistakes included.'], ['The Cool access tier', 'A tier changes the price of storage, not how much history is kept.'], ['A Delete lock on the account', 'It protects the storage account itself. Blobs inside it can still be overwritten.']]);
+q('az104-09', 'storage', 'storage', null, 'Log files should move to the Cool tier after 30 days and to Archive after 180 days, with no manual work. What do you create?',
+  [['A lifecycle management rule', 'It runs in the account and moves or deletes blobs by age.']],
+  [['An object replication rule', 'It copies blobs to another storage account. It does not change their tier by age.'], ['A stored access policy', 'It sets the limits of a SAS. It does not move data.'], ['An autoscale rule', 'It changes the number of instances. Storage tiers are not part of it.']]);
+q('az104-10', 'storage', 'storage', null, 'Apps use key1 of a storage account. You want to replace that key without downtime. What is the right order?',
+  [['Change the apps to key2, then regenerate key1', 'An account has two keys so that one always works while the other is replaced.']],
+  [['Regenerate key1, then change the apps to the new key1', 'Every app fails between those two steps.'], ['Regenerate key1 and key2 together', 'Then no key that the apps know is valid any more.'], ['Create a new storage account and move the data', 'It works, but it is a migration project instead of a small change.']]);
+
+// ---------- AZ-104: Compute ----------
+q('az104-11', 'compute', 'dr', null, 'Two web servers must qualify for the highest uptime agreement Azure gives for virtual machines. How do you place them?',
+  [['In two availability zones of one region', 'With two or more VMs across zones, the agreement is 99.99 percent.']],
+  [['In one availability set', 'It protects against a failing rack or an update, with an agreement of 99.95 percent.'], ['On one large VM with two network cards', 'It is still one machine, so one fault stops everything.'], ['In two resource groups in the same zone', 'Resource groups do not say where things run, so one datacenter fault can stop both.']]);
+q('az104-12', 'compute', 'compute', 'azure-lab3', 'You want to give a running VM a larger size, but the size is not in the list. What do you try first?',
+  [['Deallocate the VM, then look at the sizes again', 'A running VM can only use sizes on its present hardware. Once deallocated, it can move to other hardware.']],
+  [['Delete the VM and build it again', 'Rarely needed. It costs time, and you risk losing settings.'], ['Restart the VM from inside', 'It stays on the same hardware, so the list stays the same.'], ['Attach a second network card', 'Network cards do not change which sizes are offered.']]);
+q('az104-13', 'compute', 'compute', 'azure-lab3', 'Someone shuts down Windows inside a test VM every evening, but the compute cost does not go down. Why?',
+  [['The VM is stopped but not deallocated, so Azure still keeps the hardware for it', 'Use Stop in the portal or "az vm deallocate". You then pay only for things like disks.']],
+  [['Azure bills every VM for a full month', 'VMs are billed by the time they are allocated, not by the month.'], ['The operating system disk is too large', 'Disks do cost money, but they do not explain the compute charge.'], ['The network security group still allows traffic', 'Rules are free and do not keep a VM running.']]);
+q('az104-14', 'compute', 'compute', null, 'You want to try a new version of an App Service web app with real settings, then put it live with almost no downtime and an easy way back. What do you use?',
+  [['A deployment slot and a swap', 'You warm up the new version in the slot and swap. Swapping again brings the old one back. It needs the Standard tier or higher.']],
+  [['A second App Service plan in another region', 'Useful for disasters, but it does not give you a quick swap between versions.'], ['A backup before you overwrite the live app', 'It is a way back, but a slow one, and visitors see the change while it happens.'], ['A larger pricing tier', 'More power does not give you a safe way to test. The slot does.']]);
+q('az104-15', 'compute', 'compute', null, 'A group of identical VMs should grow when average CPU goes over 70 percent, and shrink at night. What do you set up?',
+  [['A virtual machine scale set with autoscale rules', 'It adds and removes identical instances by metric or by schedule.']],
+  [['An availability set', 'It spreads a fixed number of VMs. It never adds one.'], ['A load balancer', 'It divides the traffic over the servers you have. It does not create new ones.'], ['An Azure Monitor alert that sends an email', 'Then a person still has to add the servers.']]);
+q('az104-16', 'compute', 'governance', 'azure-lab1', 'Before you deploy a changed Bicep file, you want to see which resources would be created, changed or deleted. What do you run?',
+  [['az deployment group what-if', 'It compares the file with the resource group and shows the changes without making them, much like terraform plan.']],
+  [['az deployment group create', 'This one really deploys, so you would see the effect too late.'], ['az group export', 'It writes the present resources to a template. It does not compare anything.'], ['az bicep build', 'It turns the Bicep file into an ARM template and never looks at your resources.']]);
+
+// ---------- AZ-104: Virtual networking ----------
+q('az104-17', 'network', 'network', 'azure-lab6', 'An NSG has "Deny port 443 from Internet" with priority 100 and "Allow port 443 from Internet" with priority 200. What happens to an HTTPS request from outside?',
+  [['It is denied, because the rule with the lowest number is read first', 'The first rule that matches decides, and later rules are not read.']],
+  [['It is allowed, because Allow rules win over Deny rules', 'NSGs have no such preference. Only the order of the priorities counts.'], ['It is allowed, because 200 is the higher priority', 'A lower number means a higher priority.'], ['It is denied, because an NSG cannot have two rules for one port', 'It can. Rules only need a different priority in the same direction.']]);
+q('az104-18', 'network', 'network', 'azure-lab3', 'A VM has an NSG on its subnet that allows port 80, and another NSG on its network card with only the default rules. A visitor from the internet gets a timeout. Why?',
+  [['Both NSGs have to allow the traffic, and the one on the network card does not', 'Inbound traffic passes the subnet NSG first and the network card NSG after that. The default rules deny the internet.']],
+  [['The NSG on the subnet is ignored when the card has one', 'Both are always used, one after the other.'], ['An NSG on a network card only filters outbound traffic', 'It filters both directions, like an NSG on a subnet.'], ['A rule for the answers is missing', 'NSGs remember connections, so answers are let through without a rule.']]);
+q('az104-19', 'network', 'network', 'azure-lab1', 'VNet A is peered with B, and B is peered with C. All peerings use the default settings. Can a VM in A reach a VM in C?',
+  [['No, because peering is not transitive', 'Peer A with C directly, or route the traffic through a firewall or gateway in B.']],
+  [['Yes, through B', 'B does not pass traffic on by itself.'], ['Yes, if both VMs are in the same region', 'The region does not matter. There is no peering between A and C.'], ['No, because a VNet can only have one peering', 'A VNet can have many. B already has two here.']]);
+q('az104-20', 'network', 'network', 'azure-lab6', 'After someone adds an NSG rule "Deny all inbound" with priority 4000, every server behind a public load balancer is marked unhealthy, although port 80 is allowed from the office range 203.0.113.0/24. What is missing?',
+  [['A rule that allows the AzureLoadBalancer tag', 'Health probes come from Azure itself, not from the office. The new rule is read before the default rule that let them in.']],
+  [['A public IP address on every server', 'Servers behind a load balancer do not need one.'], ['A rule for port 443', 'The site and its probe use port 80 here.'], ['A second load balancer', 'It would send probes in the same way, and they would be blocked too.']]);
+q('az104-21', 'network', 'network', null, 'A storage account must be reachable from a VNet through a private address, and no longer from the internet. Which TWO steps do you take?',
+  [['Create a private endpoint for the account in the VNet', 'It gives the account a network card with a private address in your subnet.'], ['Disable public network access on the account', 'The private endpoint alone does not close the public address.']],
+  [['Peer the VNet with the storage account', 'Peering connects two VNets. A storage account is not a VNet.'], ['Add a service endpoint to the subnet', 'Traffic would still go to the public address of the account, only over a shorter path.'], ['Move the account to the Archive tier', 'A tier changes price and speed, not who can reach the data.']]);
+
+// ---------- AZ-104: Monitor and maintain ----------
+q('az104-22', 'monitor', 'monitor', 'azure-lab6', 'Users cannot reach a VM on port 443. Which Network Watcher tool tells you at once whether an NSG blocks it, and names the rule?',
+  [['IP flow verify', 'You give it an address, a port and a direction, and it answers Allow or Deny with the name of the rule.']],
+  [['Next hop', 'It shows where the routes send a packet. It does not read NSG rules.'], ['Packet capture', 'It records traffic for study. You would have to work out the cause yourself.'], ['Topology', 'It draws your network, but does not test a connection.']]);
+q('az104-23', 'monitor', 'monitor', null, 'When CPU stays over 90 percent, the on-call team should get a text message and a webhook should open a ticket. What do you attach to the alert rule?',
+  [['An action group', 'It holds the list of people to notify and actions to start, and many alert rules can share it.']],
+  [['A diagnostic setting', 'It sends logs and metrics somewhere for storage. It does not notify anyone.'], ['A resource lock', 'It stops changes to a resource. It has nothing to do with messages.'], ['A workbook', 'It is a report with charts that people have to open themselves.']]);
+q('az104-24', 'monitor', 'dr', null, 'If a region fails, important VMs must be running in another region within an hour or so, with only minutes of data lost. Which service do you set up?',
+  [['Azure Site Recovery', 'It keeps copying the VM disks to the other region, and starts the VMs there when you fail over.']],
+  [['Azure Backup with one backup a day', 'You could lose up to a day of data, and restoring many VMs takes longer.'], ['An availability set', 'It protects against faults inside one datacenter, not against the loss of a region.'], ['Azure Advisor', 'It gives recommendations. It does not copy or start anything.']]);
+q('az104-25', 'monitor', 'monitor', 'azure-lab6', 'You want to search the logs of 40 VMs with one query and keep them for 90 days. Where do you send the logs?',
+  [['To a Log Analytics workspace', 'It collects logs from many resources, you query them with KQL, and you choose how long they stay.']],
+  [['To the Activity log', 'It records management actions, such as who deleted a VM. It does not hold logs from inside VMs.'], ['To a disk on each VM', 'Then you would have to search 40 machines one by one.'], ['To an action group', 'It sends notifications. It stores nothing.']]);
 
 export const QUESTIONS = list;

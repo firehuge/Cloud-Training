@@ -9,15 +9,18 @@
 </head>
 <body>
 <header class="top">
-  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16h16"/><circle cx="24" cy="16" r="5"/></svg><b>Cloud Simulator</b></div>
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16h16"/><circle cx="24" cy="16" r="5"/></svg><b>Cloud Simulator</b><small id="version" class="dim"></small></div>
   <nav id="views" aria-label="Views">
-    <button data-view="build">Canvas</button><button data-view="terraform">Terraform</button><button data-view="cli">AWS CLI</button><button data-view="iam">IAM</button><button data-view="logs">CloudWatch</button><button data-view="cidr">Subnets</button><button data-view="cert">Cert Prep</button><button data-view="progress">Progress</button>
+    <button data-view="build">Canvas</button><button data-view="terraform">Terraform</button><button data-view="cli" id="cliTab">AWS CLI</button><button data-view="iam">IAM</button><button data-view="logs">CloudWatch</button><button data-view="cidr">Subnets</button><button data-view="cert">Cert Prep</button><button data-view="progress">Progress</button>
   </nav>
   <div class="env">
-    <label class="engine" title="Two free AWS simulators. Each has its own separate account."><i id="engineDot" class="dot"></i><span class="sr">Simulator</span><select id="engine"></select></label>
+    <div id="clouds" class="seg clouds" role="group" aria-label="Cloud"><button data-cloud="aws" aria-pressed="true">AWS</button><button data-cloud="azure" aria-pressed="false">Azure</button></div>
+    <label class="engine" id="engineBox" title="Two free AWS simulators. Each has its own separate account."><i id="engineDot" class="dot"></i><span class="sr">Simulator</span><select id="engine"></select><span id="engineName" hidden></span></label>
+    <button id="updatesButton" class="ghost" title="Installed version and updates">Updates</button>
     <button id="wsButton" class="ghost" title="Your sandbox"></button>
   </div>
 </header>
+<div id="cloudOff" class="banner" role="status" hidden></div>
 <div id="banner" class="banner" hidden></div>
 <main id="app" data-view="build">
   <aside class="side">
@@ -42,7 +45,7 @@
       <section id="canvasPane" class="canvas">
         <svg id="canvas" role="group" aria-label="Your cloud network"></svg>
         <div id="empty" class="empty" hidden></div>
-        <div class="canvasTools"><label><input type="checkbox" id="showDefault"> Default VPC</label><button id="fit" class="ghost">Fit</button><button id="refresh" class="ghost">Refresh</button></div>
+        <div class="canvasTools"><label id="defaultBox"><input type="checkbox" id="showDefault"> Default VPC</label><button id="fit" class="ghost">Fit</button><button id="refresh" class="ghost">Refresh</button></div>
       </section>
       <section id="cliView" class="page scroll"></section>
       <section id="logsView" class="page"></section>
@@ -60,6 +63,7 @@
   </section>
 </main>
 <dialog id="dialog"></dialog>
+<dialog id="updates" aria-label="Updates"></dialog>
 <div id="toast" role="status" hidden></div>
 <script type="module" src="app.js"></script>
 </body>
