@@ -12,12 +12,12 @@ const pipDst=p=>{const h=pipHolder(p.id);return h&&h.c!=='nat'?h.c+':'+h.r.id:''
 
 /* ---- CIDR maths for people ---- */
 const maskOf=p=>int2ip(2**32-2**(32-p));
-function calc(c){const r=cidr(c);if(!r)return null;const b=r.base,end=b+r.size-1,p=r.len;return{text:r.str,exact:r.exact,given:String(c).trim(),p,net:int2ip(b),bcast:int2ip(end),mask:maskOf(p),size:r.size,hosts:p>=31?r.size:r.size-2,hostFirst:int2ip(p>=31?b:b+1),hostLast:int2ip(p>=31?end:end-1),fits:p>=8&&p<=29,usable:Math.max(0,r.size-5),first:r.size>5?int2ip(b+4):'',last:r.size>5?int2ip(end-1):'',
+function calc(c){const r=cidr(c);if(!r)return null;const b=r.base,end=b+r.size-1,p=r.len;return{text:r.str,exact:r.exact,given:String(c).trim(),p,net:int2ip(b),bcast:int2ip(end),mask:maskOf(p),size:r.size,hosts:p>=31?r.size:r.size-2,hostFirst:int2ip(p>=31?b:b+1),hostLast:int2ip(p>=31?end:end-1),fits:p>=2&&p<=29,usable:Math.max(0,r.size-5),priv:['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10'].some(x=>within(r.str,x)),first:r.size>5?int2ip(b+4):'',last:r.size>5?int2ip(end-1):'',
   reserved:r.size>=8?[[int2ip(b),'Network address'],[int2ip(b+1),'Default gateway of every VM in the subnet'],[int2ip(b+2),'Maps Azure DNS into the VNet'],[int2ip(b+3),'Maps Azure DNS into the VNet'],[int2ip(end),'Broadcast address (VNets do not support broadcast, but the address stays reserved)']]:[]};}
 /* every block of one size inside a parent; long lists are cut for display */
 function splitCidr(c,np,cap=256){const r=cidr(c);np=+np;if(!r||np<r.len||np>32)return null;const n=2**(np-r.len),s=2**(32-np),list=[];for(let i=0;i<Math.min(n,cap);i++)list.push(int2ip(r.base+i*s)+'/'+np);return{total:n,each:s,list};}
 /* smallest subnet that still leaves room for n machines after the five reserved addresses */
-const prefixFor=n=>{for(let p=29;p>=8;p--)if(2**(32-p)-5>=n)return p;return null;};
+const prefixFor=n=>{for(let p=29;p>=2;p--)if(2**(32-p)-5>=n)return p;return null;};
 /* place blocks largest first so nothing overlaps */
 function packCidr(c,needs,taken=[]){const r=cidr(c),used=[...taken],out=[],last=r.base+r.size-1;
   for(const x of [...needs].sort((a,b)=>b.hosts-a.hosts)){const p=prefixFor(x.hosts);if(!p||p<r.len){out.push({...x,cidr:null});continue;}

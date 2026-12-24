@@ -88,6 +88,7 @@ node oci-ui.mjs                # UI walkthrough incl. all labs (144 checks)
 node v11.cjs                   # v1.1 features (78 checks)
 node v12.cjs                   # v1.2 features and all scenarios (95 checks)
 bash oci-iac-check.sh          # terraform validate + fmt, bash -n, and oci CLI flag checks
+node polish.e2e.mjs oci        # Reset confirmation and calculator limits (20 checks)
 ```
 
 `oci-cli-check.py` is called by `oci-iac-check.sh`.

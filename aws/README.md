@@ -93,6 +93,7 @@ node web.e2e.js         # the v1.1 pages, driven in Chrome
 node scenarios.test.js  # loads and solves scenarios 7-25 (no browser)
 node v12.test.js        # filter patterns, certificates and TLS (no browser)
 node v12.e2e.js         # the v1.2 pages and all 25 scenarios in Chrome
+node polish.e2e.mjs aws # Reset and Clear logs confirmations, calculator limits (26 checks)
 ```
 
 Validate exported templates with the real tools:

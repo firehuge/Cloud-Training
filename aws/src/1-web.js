@@ -8,7 +8,7 @@ const recTxt=r=>r.type==='ALIAS'?(own(S.albs,r.val.slice(4))?'ALB '+S.albs[r.val
 
 /* ---- CIDR maths for people ---- */
 const maskOf=p=>n2ip(2**32-2**(32-p));
-function calc(c){const r=cidr(c);if(!r)return null;const b=r.base;return{text:r.text,exact:r.exact,given:String(c).trim(),p:r.p,net:n2ip(b),bcast:n2ip(r.end),mask:maskOf(r.p),wild:n2ip(r.size-1),size:r.size,hosts:r.p>=31?r.size:r.size-2,hostFirst:n2ip(r.p>=31?b:b+1),hostLast:n2ip(r.p>=31?r.end:r.end-1),fits:r.p>=16&&r.p<=28,usable:Math.max(0,r.size-5),first:r.size>5?n2ip(b+4):'',last:r.size>5?n2ip(r.end-1):'',
+function calc(c){const r=cidr(c);if(!r)return null;const b=r.base;return{text:r.text,exact:r.exact,given:String(c).trim(),p:r.p,net:n2ip(b),bcast:n2ip(r.end),mask:maskOf(r.p),wild:n2ip(r.size-1),size:r.size,hosts:r.p>=31?r.size:r.size-2,hostFirst:n2ip(r.p>=31?b:b+1),hostLast:n2ip(r.p>=31?r.end:r.end-1),fits:r.p>=16&&r.p<=28,usable:Math.max(0,r.size-5),priv:['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10'].some(x=>within(r.text,x)),first:r.size>5?n2ip(b+4):'',last:r.size>5?n2ip(r.end-1):'',
  reserved:r.size>=8?[[n2ip(b),'Network address'],[n2ip(b+1),'VPC router (the default gateway of every instance)'],[n2ip(b+2),'Amazon-provided DNS'],[n2ip(b+3),'Reserved by AWS for future use'],[n2ip(r.end),'Broadcast address (VPCs do not support broadcast, but the address stays reserved)']]:[]}}
 /* every block of the given size inside a parent; long lists are cut for display */
 function splitCidr(c,np,cap=256){const r=cidr(c);np=+np;if(!r||np<r.p||np>32)return null;const n=2**(np-r.p),s=2**(32-np),l=[];for(let i=0;i<Math.min(n,cap);i++)l.push(n2ip(r.base+i*s)+'/'+np);return{total:n,each:s,list:l}}

@@ -87,6 +87,7 @@ npm install playwright-core    # uses /usr/bin/google-chrome
 node test.cjs                  # UI walkthrough incl. all labs (107 checks)
 node v11.cjs                   # v1.1 features (77 checks)
 node v12.cjs                   # v1.2 features and all scenarios (95 checks)
+node polish.e2e.mjs gcp        # Reset confirmation and calculator limits (20 checks)
 ```
 
 Paths are relative, so the folder can live anywhere. To use an existing copy of `playwright-core`, set `PLAYWRIGHT_CORE` to its folder. Screenshots go to `gcpval` in the system temp folder. `test/test.cjs` runs `src/test.cjs`, so there is one copy of the test.

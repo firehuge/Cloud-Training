@@ -86,6 +86,7 @@ node web.e2e.js        # the v1.1 pages, driven in Chrome
 node scenarios.test.js # loads and solves scenarios 7-25, and checks wrong repairs (no browser)
 node v12.test.js       # KQL, certificates and TLS (no browser)
 node v12.e2e.js        # the v1.2 pages and all 25 scenarios in Chrome
+node polish.e2e.mjs azure # Reset confirmation and calculator limits (20 checks)
 cd .. && bash validate.sh   # Bicep compiler + terraform validate on src/iac-out/
 ```
 

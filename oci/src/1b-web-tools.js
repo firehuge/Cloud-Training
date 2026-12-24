@@ -8,9 +8,9 @@ const xInside=(outer,inner)=>{const x=xCidr(outer),y=xCidr(inner);return !!x&&!!
 const xHas=(c,ip)=>{const k=xCidr(c),n=xNum(ip);return !!k&&n!==null&&n>=k.base&&n<=k.end;};
 const xSplit=s=>(Array.isArray(s)?s:String(s==null?'':s).split(/[\s,]+/)).map(x=>String(x).trim()).filter(Boolean);
 /* resv is the number of addresses the cloud keeps in every subnet: 4 in GCP, 3 in OCI */
-function cidrCalc(text,resv){const k=xCidr(text);if(!k)return null;const min=resv===4?29:30,ok=k.len<=min;const mask=k.len?xIp(4294967296-k.size):'0.0.0.0';
+function cidrCalc(text,resv){const k=xCidr(text);if(!k)return null;const min=resv===4?29:30,max=resv===4?8:16,ok=k.len<=min&&k.len>=max;const mask=k.len?xIp(4294967296-k.size):'0.0.0.0';
  const held=resv===4?[[xIp(k.base),'network address'],[xIp(k.base+1),'default gateway'],[xIp(k.end-1),'second-to-last address, kept for future use'],[xIp(k.end),'broadcast address']]:[[xIp(k.base),'network address'],[xIp(k.base+1),'default gateway'],[xIp(k.end),'broadcast address']];
- return{cidr:k.cidr,exact:k.exact,len:k.len,total:k.size,mask,wildcard:xIp(k.size-1),network:xIp(k.base),broadcast:xIp(k.end),fits:ok,min,reserved:ok?resv:0,usable:ok?k.size-resv:0,first:ok?xIp(k.base+2):'',last:ok?xIp(resv===4?k.end-2:k.end-1):'',held:ok?held:[],
+ return{cidr:k.cidr,exact:k.exact,len:k.len,total:k.size,mask,wildcard:xIp(k.size-1),network:xIp(k.base),broadcast:xIp(k.end),fits:ok,min,max,reserved:ok?resv:0,usable:ok?k.size-resv:0,first:ok?xIp(k.base+2):'',last:ok?xIp(resv===4?k.end-2:k.end-1):'',held:ok?held:[],
   priv:['10.0.0.0/8','172.16.0.0/12','192.168.0.0/16'].some(p=>xInside(p,k.cidr))};}
 function cidrSplit(text,len,max){const k=xCidr(text);if(!k||len<k.len||len>32)return{total:0,rows:[]};const total=2**(len-k.len),step=2**(32-len),rows=[];for(let i=0;i<total&&i<(max||64);i++)rows.push(xIp(k.base+i*step)+'/'+len);return{total,rows};}
 
