@@ -1,4 +1,5 @@
 import { esc } from './canvas.js';
+import { CLOUDS } from './clouds.js';
 import { EXAMS } from './questions.js';
 
 /** The progress tab: labs, exam readiness, and moving a workspace to another server. */
@@ -9,7 +10,7 @@ export function progressPage(el, { api, guard, openLab, openExam, workspace, imp
     a.href = url; a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
   });
   function draw(d) {
-    const mixed = d.labs.some((l) => l.cloud === 'azure'), row = (l, i, all) => { const n = all.filter((x) => x.cloud === l.cloud).indexOf(l) + 1; return `${mixed && n === 1 ? `<tr><th colspan="3">${l.cloud === 'azure' ? 'Azure' : 'AWS'}</th></tr>` : ''}<tr><td class="${l.done ? 'good' : 'dim'}">${l.done ? 'Done' : l.best ? 'Started' : ''}</td><td><button class="link" data-lab="${l.id}">${n}. ${esc(l.title)}</button><div class="bar"><i style="width:${(100 * l.best) / l.total}%"></i></div></td><td class="mono dim">${l.best}/${l.total}</td></tr>`; };
+    const mixed = d.labs.some((l) => l.cloud !== 'aws'), row = (l, i, all) => { const n = all.filter((x) => x.cloud === l.cloud).indexOf(l) + 1; return `${mixed && n === 1 ? `<tr><th colspan="3">${CLOUDS[l.cloud].name}</th></tr>` : ''}<tr><td class="${l.done ? 'good' : 'dim'}">${l.done ? 'Done' : l.best ? 'Started' : ''}</td><td><button class="link" data-lab="${l.id}">${n}. ${esc(l.title)}</button><div class="bar"><i style="width:${(100 * l.best) / l.total}%"></i></div></td><td class="mono dim">${l.best}/${l.total}</td></tr>`; };
     el.innerHTML = `<h2>Your progress</h2><p class="dim">${d.completed} of ${d.labs.length} labs complete. An AWS lab counts on whichever simulator you got furthest.</p><div class="prog"><section><h3>Labs</h3><table class="labTable">${d.labs.map(row).join('')}</table></section>
     <section><h3>Exam readiness</h3>${Object.entries(EXAMS).map(([k, e]) => { const r = d.exam.readiness[k]; return `<div class="ready"><div class="qhead"><b>${e.name} ${e.code}</b><b>${r.percent}%</b></div><div class="bar"><i style="width:${r.percent}%"></i></div><p class="dim">${r.verdict}. ${r.tried} of ${r.total} questions tried.</p><button data-exam="${k}">Practice</button></div>`; }).join('')}
     <h3>Recent commands</h3>${d.recent.length ? `<ul class="recent">${d.recent.map((h) => `<li class="${h.code ? 'bad' : ''}"><code>${esc(h.command.length > 90 ? h.command.slice(0, 89) + '…' : h.command)}</code>${h.as ? ` <span class="dim">as ${esc(h.as.split(':')[1])}</span>` : ''}</li>`).join('')}</ul>` : '<p class="dim">Nothing yet. Commands you run in the console appear here.</p>'}

@@ -133,3 +133,64 @@ export const AZURE_NOTES = {
     'RPO: how much data you can lose, measured in time. RTO: how long you can be down.'],
     pick: [['Loss of a datacenter', 'Availability zones'], ['Loss of a region', 'Site Recovery'], ['File deleted last week', 'Azure Backup']] },
 };
+
+// The same for the Google Cloud exams.
+export const GCP_NOTES = {
+  governance: { labs: ['gcp-lab1', 'gcp-lab3'], points: [
+    'The order is organization, folder, project, resource. Roles and organization policies are inherited downward.',
+    'IAM decides who may do something. Organization policies decide what may be done at all, also by an Owner.',
+    'Each service is an API that you turn on per project: gcloud services enable.',
+    'Keep Terraform state in a Cloud Storage bucket with versioning. terraform import takes over things made by hand.'],
+    pick: [['"The same rules for many projects"', 'A folder'], ['"Nobody may ever ..."', 'Organization policy'], ['"API has not been used in this project"', 'Enable the API']] },
+  billing: { labs: [], points: [
+    'A Cloud Billing account pays for projects. Budgets warn you, but they do not stop anything by themselves.',
+    'Committed use discounts: a lower price for one or three years. Sustained use discounts come by themselves for some machine types. Spot VMs are cheap, but Google can stop them.',
+    'Export billing data to BigQuery to study it with SQL. Labels split the bill by team or app.'],
+    pick: [['Work that can be interrupted', 'Spot VMs'], ['Runs day and night for years', 'Committed use discount'], ['Own reports about costs', 'Billing export to BigQuery']] },
+  compute: { labs: ['gcp-lab3'], points: [
+    'Compute Engine: VMs in one zone. Managed instance group: equal VMs that heal, grow and update step by step.',
+    'Cloud Run: containers that scale to zero. GKE Autopilot: Kubernetes without looking after nodes. GKE Standard: you control the nodes.',
+    'Instance templates cannot be changed. For a new version, make a new template and start a rolling update.'],
+    pick: [['"A container, no servers"', 'Cloud Run'], ['"Kubernetes, no node management"', 'GKE Autopilot'], ['"Move VMs as they are"', 'Migrate to Virtual Machines']] },
+  network: { labs: ['gcp-lab1', 'gcp-lab3', 'gcp-lab6'], points: [
+    'A VPC is global, a subnet belongs to one region. Subnets in one VPC reach each other in every region.',
+    'Firewall rules belong to the VPC. Lowest priority number first, Deny beats Allow at the same number, and tags or service accounts pick the VMs.',
+    'Google Cloud keeps four addresses in every subnet. Subnets can grow later, but not shrink.',
+    'VPC peering is not transitive. Shared VPC lets many projects use one network.',
+    'Cloud NAT: private VMs go out. Private Google Access: they reach Google\'s services without an external address.'],
+    pick: [['Private link, 10 Gbps and more', 'Dedicated Interconnect'], ['Encrypted link over the internet', 'HA VPN'], ['One network, many projects', 'Shared VPC'], ['Health checks fail', 'Allow 35.191.0.0/16 and 130.211.0.0/22']] },
+  security: { labs: ['gcp-lab4', 'gcp-lab5'], points: [
+    'A binding is who, which role and where. Roles add up from the organization down to the resource.',
+    'Avoid the basic roles Owner, Editor and Viewer. Give predefined roles to groups, on the smallest resource that works.',
+    'Attach a service account to a VM or service instead of downloading a key. From outside Google Cloud, use Workload Identity Federation.',
+    'Secret Manager stores passwords as versions. Cloud KMS manages encryption keys.'],
+    pick: [['SSH without a public address', 'Identity-Aware Proxy'], ['Stop data from leaving through APIs', 'VPC Service Controls'], ['"We must control the key"', 'Customer-managed keys in Cloud KMS'], ['Attacks on a website', 'Cloud Armor']] },
+  storage: { labs: ['gcp-lab2'], points: [
+    'Standard, Nearline (30 days), Coldline (90 days), Archive (365 days). All of them answer in milliseconds, but reading from the colder ones costs more.',
+    'Object Versioning keeps old copies, and each one has a generation number. Lifecycle rules move or delete files by age or number of versions.',
+    'Uniform bucket-level access: permissions only with IAM. Public access prevention: nobody can open the bucket to the world.'],
+    pick: [['Read once a year', 'Archive'], ['Old versions cost too much', 'Lifecycle rule'], ['Give someone a file for an hour', 'Signed URL']] },
+  databases: { labs: [], points: [
+    'Cloud SQL: MySQL, PostgreSQL and SQL Server in one region. Spanner: relational and worldwide. AlloyDB: PostgreSQL for heavy work.',
+    'Firestore: documents for web and mobile apps. Bigtable: very many reads and writes with low latency. BigQuery: analysis with SQL.'],
+    pick: [['SQL, worldwide, strongly consistent', 'Spanner'], ['An ordinary web shop', 'Cloud SQL'], ['Sensor data, millions per second', 'Bigtable'], ['Reports over terabytes', 'BigQuery']] },
+  serverless: { labs: [], points: [
+    'Pub/Sub holds messages until a receiver confirms them. One topic can have many subscriptions.',
+    'Cloud Tasks calls one address at a speed you choose. Eventarc starts your code when something happens in Google Cloud. Cloud Scheduler is cron.'],
+    pick: [['Absorb a peak', 'Pub/Sub'], ['React to a new file', 'Eventarc and a function'], ['No more than 10 calls per second', 'Cloud Tasks']] },
+  monitor: { labs: ['gcp-lab6'], points: [
+    'Admin Activity audit logs are always on. Data Access audit logs mostly have to be turned on.',
+    'The Ops Agent collects memory use and logs from inside a VM.',
+    'A service level objective is a goal you set for your own service. The error budget is what is left until you miss it.'],
+    pick: [['"Who deleted this?"', 'Admin Activity audit logs'], ['"Which part of the request is slow?"', 'Cloud Trace'], ['Load balancer answers 502', 'No healthy backend']] },
+  dr: { labs: [], points: [
+    'RPO: how much data you can lose, measured in time. RTO: how long you can be down.',
+    'Snapshot schedules copy disks by themselves and delete old copies. Test a restore regularly.',
+    'A zone can fail, and so can a region. Spread VMs over zones first, then over regions if the business needs it.'],
+    pick: [['Nightly copies of a disk', 'Snapshot schedule'], ['Database survives a zone failure', 'Cloud SQL high availability']] },
+  wellarch: { labs: ['gcp-lab6'], points: [
+    'The pillars: operational excellence, security, reliability, cost optimization, performance optimization and sustainability.',
+    'Small automated changes, clear goals, and reviews without blame after an outage.',
+    'A global load balancer with backends in several regions keeps one address alive when a region fails.'],
+    pick: [['One address for the whole world', 'Global external Application Load Balancer'], ['After an outage', 'Review without blame, with tasks']] },
+};

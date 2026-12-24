@@ -1,15 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { zipSync, strToU8 } from 'fflate';
-import { AZURE_ENABLED, ENGINES } from './config.js';
+import { ENABLED_CLOUDS, ENGINES } from './config.js';
 import { UserError, folderOf, projectDir, projectIn, saveWorkspace } from './workspaces.js';
 import { listFiles, checkFile } from './runner.js';
 import { cleanExam } from './exam.js';
 
 // Kept from the app's first name, so older exports still import.
 const FORMAT = 'cloud-packet-tracer-workspace', VERSION = 2;
-const SPACES = [...Object.keys(ENGINES), 'azure'];
-const inSpace = (ws, space) => (space === 'azure' ? { ...ws, cloud: 'azure' } : { ...ws, cloud: 'aws', engine: space });
+const SPACES = [...Object.keys(ENGINES), 'azure', 'gcp'];
+const inSpace = (ws, space) => (Object.hasOwn(ENGINES, space) ? { ...ws, cloud: 'aws', engine: space } : { ...ws, cloud: space });
 
 /** Files of every project that has been opened, on every engine. Terraform state stays behind: it describes one account only. */
 export function exportWorkspace(ws) {
@@ -42,7 +42,7 @@ export function importWorkspace(ws, x) {
     }
   }
   const progress = {};
-  for (const [k, v] of Object.entries(obj(x.progress))) if (v === true && /^((localstack|moto):lab([1-9]|1[0-2])|azure:azure-lab[1-6])\.[a-z0-9-]{1,30}$/.test(k)) progress[k] = true;
+  for (const [k, v] of Object.entries(obj(x.progress))) if (v === true && /^((localstack|moto):lab([1-9]|1[0-2])|azure:azure-lab[1-6]|gcp:gcp-lab[1-6])\.[a-z0-9-]{1,30}$/.test(k)) progress[k] = true;
   const exam = cleanExam(x.exam);
   for (const [engine, p, list] of plan) {
     const dir = projectDir(inSpace(ws, engine), p);
@@ -50,7 +50,7 @@ export function importWorkspace(ws, x) {
     for (const [n, c] of list) fs.writeFileSync(path.join(dir, n), c);
   }
   ws.progress = progress; ws.exam = exam; if (Object.hasOwn(ENGINES, x.engine)) ws.engine = x.engine;
-  if (x.cloud === 'aws' || (x.cloud === 'azure' && AZURE_ENABLED)) ws.cloud = x.cloud;
+  if (ENABLED_CLOUDS.includes(x.cloud)) ws.cloud = x.cloud;
   saveWorkspace(ws);
   return { projects: plan.length, files: plan.reduce((n, [, , l]) => n + l.length, 0), steps: Object.keys(progress).length, answers: Object.keys(exam.answers).length };
 }

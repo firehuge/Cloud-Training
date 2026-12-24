@@ -15,7 +15,7 @@ code,pre,.mono{font-family:var(--mono);font-size:12.5px}
 .brand{display:flex;align-items:center;gap:8px;white-space:nowrap;font-size:15px}.brand svg{width:24px;fill:var(--packet);stroke:var(--accent);stroke-width:3}.brand circle{stroke:none}
 #views{display:flex;gap:2px;align-self:stretch}#views button{background:none;border:0;border-radius:0;border-bottom:2px solid transparent;color:var(--dim);padding:2px 11px 0}#views button:hover{color:var(--text)}#views button[aria-current]{color:var(--text);border-color:var(--accent)}
 .env{margin-left:auto;display:flex;align-items:center;gap:8px;min-width:0}.engine{display:flex;align-items:center;gap:6px}
-.env #wsButton{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#engine{max-width:130px}#clouds{flex:none}
+.env #wsButton{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#engine{max-width:130px}#clouds{flex:none}#engineName{white-space:nowrap}
 .clouds button{padding:3px 10px}.clouds button[aria-pressed=true]{color:var(--accent);font-weight:600}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--warn);flex:none}.dot.up{background:var(--good)}.dot.down{background:var(--bad)}
 .banner code{color:#fff}.banner .row{display:inline-flex;margin:0 0 0 10px}
@@ -106,6 +106,7 @@ svg text{fill:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,
 .prog{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);gap:34px;align-items:start}.labTable{width:100%;border-collapse:collapse}.labTable td{padding:7px 10px 7px 0;border-top:1px solid var(--line);vertical-align:top}.labTable th{text-align:left;padding:14px 0 6px}.labTable tr:first-child th{padding-top:2px}.labTable .bar{max-width:340px}.ready{margin-bottom:16px}.ready p{margin:6px 0}.recent{list-style:none;padding:0;margin:0}.recent li{padding:3px 0;overflow-wrap:anywhere}.recent .bad code{color:#ff9d92}
 .brand small{font-size:12px}.pinrow{display:flex;align-items:center;gap:8px;margin:0 0 12px}.pinrow span{margin-right:auto}
 #updates{width:min(600px,94vw)}#updates h3{margin:14px 0 4px}#updates progress{width:100%;height:10px;accent-color:var(--packet)}#updates a{color:var(--packet)}#updates details{margin:12px 0}#updates summary{cursor:pointer}
+.cloudpick{border:1px solid var(--line);border-radius:6px;margin:14px 0;padding:6px 12px 10px}.cloudpick legend{padding:0 6px;font-weight:600}.cloudpick label{display:flex;align-items:center;gap:8px;padding:5px 0;margin:0}.cloudpick label input{width:auto;margin:0}.cloudpick label span{margin-left:auto;color:var(--dim);font-size:13px}.cloudpick label span.on{color:var(--good)}.cloudpick label span.add{color:var(--packet)}.cloudpick label span.drop{color:var(--bad)}.cloudpick p{margin:8px 0}
 .relnotes,.cmdline{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;margin:8px 0}.relnotes{max-height:260px;overflow:auto;font-family:inherit;font-size:13px}.cmdline{user-select:all}
 .notice{border:1px solid var(--line);border-radius:6px;padding:9px 12px;margin:10px 0}.notice.good{border-color:var(--good)}.notice.bad{border-color:var(--bad)}
 @media(max-width:1280px){.top{gap:10px}#views button{padding:2px 7px 0}}

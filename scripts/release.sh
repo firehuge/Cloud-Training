@@ -36,6 +36,8 @@ grep -q "^  \"version\": \"$VERSION\"," app/package.json || fail "app/package.js
 [ "$(grep -c "\"version\": \"$VERSION\"" <(head -n 12 app/package-lock.json))" -eq 2 ] || fail "app/package-lock.json does not say $VERSION."
 grep -q "cloud-packet-tracer-web:$VERSION$" app/docker-compose.yml || fail "The image tag in app/docker-compose.yml is not $VERSION."
 grep -q "cloud-packet-tracer-web:$VERSION-azure$" app/docker-compose.azure.yml || fail "The image tag in app/docker-compose.azure.yml is not $VERSION-azure."
+grep -q "cloud-packet-tracer-web:$VERSION-gcp$" app/docker-compose.gcp.yml || fail "The image tag in app/docker-compose.gcp.yml is not $VERSION-gcp."
+grep -q "cloud-packet-tracer-web:$VERSION-azure-gcp$" app/docker-compose.azure-gcp.yml || fail "The image tag in app/docker-compose.azure-gcp.yml is not $VERSION-azure-gcp."
 DIRTY="$(git status --porcelain)"
 if [ -n "$DIRTY" ]; then
   [ "${ALLOW_DIRTY:-0}" = 1 ] || fail "There are uncommitted changes. Commit them first."

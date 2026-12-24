@@ -43,6 +43,12 @@ export function azureReserved(cidr) {
   const why = ['Network address', 'Default gateway', 'Azure DNS', 'Azure DNS', 'Broadcast (not supported in a VNet, still reserved)'];
   return awsReserved(cidr).map((r, i) => ({ ...r, why: why[i] }));
 }
+/** Google Cloud keeps four: two at the start, and the last two. */
+export function gcpReserved(cidr) {
+  const c = parseCidr(cidr);
+  if (!c || c.size < 8) return [];
+  return [[c.base, 'Network address'], [c.base + 1, 'Default gateway'], [c.last - 1, 'Reserved for future use'], [c.last, 'Broadcast (not supported in a VPC, still reserved)']].map(([n, why]) => ({ ip: intToIp(n), why }));
+}
 export function splitCidr(cidr, newPrefix, limit = 256) {
   const c = parseCidr(cidr);
   if (!c || newPrefix < c.prefix || newPrefix > 32) return [];

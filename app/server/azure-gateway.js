@@ -1,11 +1,7 @@
-import fs from 'node:fs';
 import http from 'node:http';
-import https from 'node:https';
-import net from 'node:net';
-import path from 'node:path';
-import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { AZURE, DATA_DIR } from './config.js';
+import { AZURE } from './config.js';
+import { caFile, openDoor } from './proxy-door.js';
 import { inCidr, parseCidr } from '../public/cidr.js';
 
 /**
@@ -23,24 +19,9 @@ export const allowedHost = (host) => [...ARM, ...LOGIN].includes(host) || DATA.t
 export const subscriptionOf = (url) => /^\/subscriptions\/([^/?]+)/i.exec(url)?.[1].toLowerCase() || null;
 
 let port = 0;
-export const CA_FILE = path.join(DATA_DIR, 'azure-gateway', 'ca-bundle.pem');
+export const CA_FILE = caFile('azure-gateway');
 /** The user name in the proxy address tells the gateway whose subscription a command may touch. */
 export const proxyUrl = (subscription) => `http://${subscription}:x@127.0.0.1:${port}`;
-
-function certificate() {
-  const dir = path.dirname(CA_FILE), f = (n) => path.join(dir, n);
-  if (!fs.existsSync(f('done'))) {
-    fs.rmSync(dir, { recursive: true, force: true }); fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const ssl = (...a) => execFileSync('openssl', a, { cwd: dir, stdio: 'pipe' }), key = ['-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes'];
-    fs.writeFileSync(f('ext'), `subjectAltName=${NAMES.map((n) => 'DNS:' + n).join(',')}\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=serverAuth\nauthorityKeyIdentifier=keyid\n`);
-    ssl('req', '-x509', ...key, '-keyout', 'ca.key', '-out', 'ca.pem', '-days', '3650', '-subj', '/CN=Cloud Simulator Azure gateway', '-addext', 'basicConstraints=critical,CA:TRUE', '-addext', 'keyUsage=critical,keyCertSign,cRLSign');
-    ssl('req', ...key, '-keyout', 'leaf.key', '-out', 'leaf.csr', '-subj', '/CN=management.azure.com');
-    ssl('x509', '-req', '-in', 'leaf.csr', '-CA', 'ca.pem', '-CAkey', 'ca.key', '-set_serial', String(Date.now()), '-days', '3649', '-extfile', 'ext', '-out', 'leaf.pem');
-    // Only this certificate is trusted by the Azure commands: there is no real host they should ever reach.
-    fs.copyFileSync(f('ca.pem'), CA_FILE); fs.rmSync(f('ca.key')); fs.writeFileSync(f('done'), '');
-  }
-  return { key: fs.readFileSync(f('leaf.key')), cert: fs.readFileSync(f('leaf.pem')) };
-}
 
 const armError = (res, status, code, message) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { code, message } })); };
 const owned = new Map();
@@ -93,8 +74,8 @@ async function identity(sub, url) {
   return x ? { id: x.properties.principalId, appId: x.properties.clientId, displayName: x.name, servicePrincipalType: 'ManagedIdentity', servicePrincipalNames: [x.properties.clientId] } : null;
 }
 
-async function forward(req, res) {
-  const host = req.headers.host?.replace(/:443$/, '').toLowerCase() || '', sub = req.socket.subscription, data = DATA.exec(host);
+async function forward(req, res, sub) {
+  const host = req.headers.host?.replace(/:443$/, '').toLowerCase() || '', data = DATA.exec(host);
   if (!allowedHost(host)) return armError(res, 403, 'Forbidden', 'This address is not part of the simulator.');
   if (ARM.includes(host)) {
     const asked = subscriptionOf(req.url);
@@ -127,19 +108,6 @@ async function forward(req, res) {
 export const subscription = (id) => ({ id: `/subscriptions/${id}`, subscriptionId: id, tenantId: AZURE.tenant, displayName: 'Cloud Simulator', state: 'Enabled', authorizationSource: 'RoleBased', subscriptionPolicies: { locationPlacementId: 'Public_2014-09-01', quotaId: 'PayAsYouGo_2014-09-01', spendingLimit: 'Off' } });
 
 export async function startAzureGateway() {
-  const inner = https.createServer(certificate(), (req, res) => forward(req, res).catch(() => { if (!res.headersSent) armError(res, 503, 'ServiceUnavailable', 'The simulated Azure engine did not answer.'); else res.destroy(); }));
-  inner.on('secureConnection', (s) => { s.subscription = s._parent?.subscription; }); inner.on('tlsClientError', () => {});
-  const refuse = 'Cloud Simulator only connects to the simulated Azure cloud.\n';
-  const door = http.createServer((_req, res) => res.writeHead(403, { 'content-type': 'text/plain' }).end(refuse));
-  door.on('connect', (req, socket, head) => {
-    socket.on('error', () => socket.destroy());
-    const sub = Buffer.from((req.headers['proxy-authorization'] || '').replace(/^Basic /i, ''), 'base64').toString().split(':')[0].toLowerCase(), [host, p] = req.url.toLowerCase().split(':');
-    if (!sub || p !== '443' || !allowedHost(host)) return socket.end(`HTTP/1.1 403 Forbidden\r\ncontent-length: ${refuse.length}\r\nconnection: close\r\n\r\n${refuse}`);
-    socket.subscription = sub; socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
-    if (head.length) socket.unshift(head);
-    inner.emit('connection', socket);
-  });
-  await new Promise((r) => door.listen(0, '127.0.0.1', r));
-  door.unref(); port = door.address().port;
+  port = await openDoor({ folder: 'azure-gateway', title: 'Cloud Simulator Azure gateway', names: NAMES, first: ARM[0], cloud: 'Azure', allowed: allowedHost, handle: forward, crashed: (res) => armError(res, 503, 'ServiceUnavailable', 'The simulated Azure engine did not answer.') });
   return port;
 }

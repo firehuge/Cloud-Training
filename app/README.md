@@ -1,12 +1,12 @@
-# Cloud Simulator (AWS and Azure)
+# Cloud Simulator (AWS, Azure, and Google Cloud)
 
-Packet Tracer, but for cloud. You build a network with real Terraform and the real AWS CLI or Azure CLI, see it drawn as you build it, then send a packet or open a simulated web page and find out which hop blocks it.
+Packet Tracer, but for cloud. You build a network with real Terraform and the real AWS CLI, Azure CLI, or Google Cloud (`gcloud`) CLI, see it drawn as you build it, then send a packet or open a simulated web page and find out which hop blocks it.
 
 ![The capstone lab: 200 OK with a valid certificate](preview-app.png)
 
-Everything runs against a simulated AWS account or Azure subscription. No cloud account, key or bill is involved.
+Everything runs against a simulated AWS account, Azure subscription, or GCP project. No cloud account, key or bill is involved.
 
-AWS is always on. Azure is optional and off by default: turn it on with [`./install.sh --clouds aws,azure`](#azure---clouds-awsazure).
+AWS is always on. Azure and Google Cloud (GCP) are optional and off by default: turn them on with `--clouds aws,azure`, `--clouds aws,gcp`, or `--clouds aws,azure,gcp` — or toggle them directly in the web UI under **Updates**.
 
 ## What is inside
 
@@ -22,7 +22,7 @@ AWS is always on. Azure is optional and off by default: turn it on with [`./inst
 | IAM (AWS) | Ask whether a role or user may do something. The answer is Allow, Explicit Deny or Implicit Deny, with the exact policy statement that decided it. You can try a draft policy without saving it. |
 | CloudWatch (AWS) | Read log groups and test filter patterns. Every trace also writes VPC Flow Logs lines to `/packet-tracer/vpc-flow-logs`. |
 | Subnet calculator | Usable addresses on AWS or Azure, subnet splits, and an overlap check for networks that will be joined. |
-| Cert Prep | 117 scenario questions: 68 for AWS Cloud Practitioner (CLF-C02) and Solutions Architect Associate (SAA-C03), and 49 for Azure Fundamentals (AZ-900) and Azure Administrator (AZ-104). Also study notes, a timed mock exam, and a translator between AWS, Azure, Google Cloud and Oracle Cloud. |
+| Cert Prep | 165 scenario questions: 68 for AWS (CLF-C02, SAA-C03), 49 for Azure (AZ-900, AZ-104), and 48 for Google Cloud (ACE, PCA). Also study notes, a timed mock exam, and a translator between AWS, Azure, Google Cloud and Oracle Cloud. |
 | Progress | Finished labs, exam readiness, and export or import of the workspace. |
 
 ## Quick install
@@ -211,7 +211,7 @@ Works for a new install and for one that is already running. Trainee data is kep
 What it adds:
 
 - One more container, [floci-az](https://github.com/floci-io/floci-az) `0.20.0`, a free Azure simulator. It has no published port, no Docker socket and no way to the internet. Only the web container can reach it.
-- A larger web image (`2.2.0-azure`) that also holds Azure CLI 2.94.1 and the `azurerm` provider 5.16.0, so `terraform init` works offline.
+- A larger web image (`2.3.0-azure`) that also holds Azure CLI 2.94.1 and the `azurerm` provider 5.16.0, so `terraform init` works offline.
 - A small gateway inside the web container. Terraform and `az` keep using real Azure host names, such as `management.azure.com`. The gateway answers those names itself, keeps every workspace in its own subscription, and refuses all other addresses. Nothing is ever sent to Microsoft.
 
 Without this option, no Azure container is started and nothing for Azure is downloaded. The Azure button on the page then shows the command above. AZ-900 and AZ-104 practice works either way, because the questions do not need a simulator.

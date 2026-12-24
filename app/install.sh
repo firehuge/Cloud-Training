@@ -41,10 +41,11 @@ warning for that internal certificate until you trust Caddy's root certificate o
 use your own certificate.
 
 Clouds
-  --clouds <list>              Which clouds to simulate: aws (default) or aws,azure. Azure adds one small
-                               container and a larger web image (Azure CLI and Terraform provider).
-                               The choice is remembered. --clouds aws turns Azure off again.
-  --all-clouds                 Every cloud this version supports. Same as --clouds aws,azure today.
+  --clouds <list>              Which clouds to simulate: aws (always), and azure and gcp if you add them,
+                               for example aws,azure or aws,azure,gcp. Each one adds a small container
+                               and makes the web image larger (its CLI and Terraform provider).
+                               The choice is remembered. --clouds aws turns the others off again.
+  --all-clouds                 Every cloud this version supports. Same as --clouds aws,azure,gcp today.
 
 TLS modes
   (default)                    Internal certificate from Caddy (tls internal), for a LAN or
@@ -93,13 +94,13 @@ Remove
 
 Examples
   ./install.sh
-  ./install.sh --clouds aws,azure
+  ./install.sh --clouds aws,azure,gcp
   ./install.sh --domain cloudsim.corp.local --password 'choose-a-password'
   ./install.sh --cert /etc/pki/cloudsim.crt --key /etc/pki/cloudsim.key --no-docker-sock
   ./install.sh --domain cloudsim.example.com --letsencrypt
   ./install.sh --https-port 8443                 (ports 80 and 443 are used by something else)
   ./install.sh --no-tls --port 8088
-  ./install.sh --bundle cloud-simulator-bundle.tar.gz              (add --clouds aws,azure to include Azure)
+  ./install.sh --bundle cloud-simulator-bundle.tar.gz              (add --clouds aws,azure,gcp to include them)
   ./install.sh --load cloud-simulator-bundle.tar.gz --password 'choose-a-password'
   ./install.sh --uninstall
 EOF
@@ -128,9 +129,9 @@ while [ $# -gt 0 ]; do
     --concurrency)   need_arg "$1" $#; CONCURRENCY="$2"; shift 2 ;;
     --concurrency=*) CONCURRENCY="${1#*=}"; shift ;;
     --no-docker-sock) NO_SOCK=1; shift ;;
-    --clouds)        need_arg "$1" $#; CLOUDS="$2"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure."; shift 2 ;;
-    --clouds=*)      CLOUDS="${1#*=}"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure."; shift ;;
-    --all-clouds)    CLOUDS="aws,azure"; shift ;;
+    --clouds)        need_arg "$1" $#; CLOUDS="$2"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure,gcp."; shift 2 ;;
+    --clouds=*)      CLOUDS="${1#*=}"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure,gcp."; shift ;;
+    --all-clouds)    CLOUDS="aws,azure,gcp"; shift ;;
     --install-deps)  DEPS=yes; shift ;;
     --no-install-deps) DEPS=no; shift ;;
     --keep-settings) KEEP=1; shift ;;
@@ -186,15 +187,18 @@ if [ "$KEEP" -eq 1 ] && [ "$(stateget UPDATER)" = 0 ]; then UPDATER=0; fi
 # Order: the option, then the choice from an earlier run, then what an offline bundle was made with, then AWS only.
 [ -n "$CLOUDS" ] || CLOUDS="$(stateget CLOUDS)"
 [ -n "$CLOUDS" ] || CLOUDS="$(cat .bundle-clouds 2>/dev/null || true)"
-AZURE=0
+AZURE=0 GCP=0
 for c in $(printf '%s' "${CLOUDS:-aws}" | tr 'A-Z,' 'a-z '); do
   case "$c" in
     aws) ;;
     azure) AZURE=1 ;;
-    *) fail "--clouds does not know \"$c\". Use aws or aws,azure." ;;
+    gcp) GCP=1 ;;
+    *) fail "--clouds does not know \"$c\". Use a list of aws, azure and gcp, for example aws,azure,gcp." ;;
   esac
 done
-CLOUDS=aws; [ "$AZURE" -eq 0 ] || CLOUDS=aws,azure   # the AWS engines are always part of the app
+CLOUDS=aws   # the AWS engines are always part of the app
+[ "$AZURE" -eq 0 ] || CLOUDS=$CLOUDS,azure
+[ "$GCP" -eq 0 ] || CLOUDS=$CLOUDS,gcp
 
 # ---------- prerequisites ----------
 check_docker() {
@@ -218,6 +222,15 @@ if [ "$AZURE" -eq 1 ]; then
   WEB_IMAGE="$(image_of docker-compose.azure.yml web)"
   IMAGES+=("$(image_of docker-compose.azure.yml floci)")
   BUILD_FILES+=(-f docker-compose.azure.yml)
+fi
+if [ "$GCP" -eq 1 ]; then
+  WEB_IMAGE="$(image_of docker-compose.gcp.yml web)"
+  IMAGES+=("$(image_of docker-compose.gcp.yml floci)")
+  BUILD_FILES+=(-f docker-compose.gcp.yml)
+fi
+if [ "$AZURE" -eq 1 ] && [ "$GCP" -eq 1 ]; then
+  WEB_IMAGE="$(image_of docker-compose.azure-gcp.yml web)"
+  BUILD_FILES+=(-f docker-compose.azure-gcp.yml)
 fi
 
 # ---------- bundle (internet-connected computer) ----------
@@ -310,7 +323,7 @@ install_updater() {
 }
 
 # ---------- uninstall ----------
-ALL_FILES=(-f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml -f docker-compose.azure.yml)
+ALL_FILES=(-f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml -f docker-compose.azure.yml -f docker-compose.gcp.yml)
 [ ! -f docker-compose.tls-no-http.yml ] || ALL_FILES+=(-f docker-compose.tls-no-http.yml)
 if [ "$UNINSTALL" -eq 1 ]; then
   say "Stopping and removing Cloud Simulator containers"
@@ -499,6 +512,8 @@ else
 fi
 [ "$NO_SOCK" -eq 0 ] || COMPOSE+=(-f docker-compose.no-sock.yml)
 [ "$AZURE" -eq 0 ] || COMPOSE+=(-f docker-compose.azure.yml)
+[ "$GCP" -eq 0 ] || COMPOSE+=(-f docker-compose.gcp.yml)
+[ "$AZURE$GCP" != 11 ] || COMPOSE+=(-f docker-compose.azure-gcp.yml)
 {
   echo "# Written by install.sh. Used by --uninstall and --keep-settings."
   echo "TLS=$TLS"
@@ -660,7 +675,10 @@ for _ in $(seq 1 "$TRIES"); do
     fi
     if [ -n "$(envget APP_PASSWORD)" ]; then printf '  Password: on (any user name).\n'; else printf '  Password: off. Use --password to turn it on before sharing the server.\n'; fi
     if [ "$NO_SOCK" -eq 1 ]; then printf '  Docker socket: not mounted. Lambda functions on LocalStack cannot run; everything else works.\n'; fi
-    if [ "$AZURE" -eq 1 ]; then printf '  Clouds: AWS and Azure. Switch between them at the top of the page.\n'; else printf '  Clouds: AWS. Add Azure with ./install.sh --clouds aws,azure\n'; fi
+    case "$CLOUDS" in
+      aws) printf '  Clouds: AWS. Add others in the Updates window of the page, or with ./install.sh --clouds aws,azure,gcp\n' ;;
+      *)   printf '  Clouds: %s. Switch between them at the top of the page.\n' "$(printf '%s' "$CLOUDS" | sed 's/aws/AWS/; s/azure/Azure/; s/gcp/Google Cloud/; s/,/, /g')" ;;
+    esac
     printf '  The simulated AWS engines can take another minute. The dot at the top of the page turns green when they are ready.\n'
     printf '  Status and logs: docker compose %s ps   /   logs -f      Remove: ./install.sh --uninstall\n' "${COMPOSE[*]}"
     exit 0

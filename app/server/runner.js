@@ -1,10 +1,11 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
-import { AWS_BIN, AZ_BIN, AZURE, AZURE_ENABLED, TF_BIN, TF_CLI_CONFIG, ENGINES, REGION, ROOT, DATA_DIR, TF_CONCURRENCY } from './config.js';
+import { AWS_BIN, AZ_BIN, AZURE, CLOUDS, CLOUD_NAMES, ENABLED_CLOUDS, GCLOUD_BIN, GCP, TF_BIN, TF_CLI_CONFIG, ENGINES, REGION, ROOT, DATA_DIR, TF_CONCURRENCY, howToEnable } from './config.js';
 import { gatewayUrl, openAs } from './gateway.js';
 import { CA_FILE, proxyUrl } from './azure-gateway.js';
-import { UserError, credentials, engineHealth, projectDir, record, spaceOf, subscriptionId } from './workspaces.js';
+import { GCP_CA_FILE, gcpProxyUrl } from './gcp-gateway.js';
+import { UserError, credentials, engineHealth, projectDir, projectId, record, spaceOf, subscriptionId } from './workspaces.js';
 
 // ---------- command line parsing (no shell is ever involved) ----------
 export function tokenize(line) {
@@ -49,7 +50,6 @@ export function checkAws(args) {
   });
 }
 
-export const AZURE_HOW = 'Azure is not turned on in this installation. On the server, run: ./install.sh --clouds aws,azure';
 const AZ_OFF = ['login', 'logout', 'cloud', 'config', 'configure', 'extension', 'upgrade', 'interactive', 'feedback', 'self-test', 'survey', 'find', 'init', 'ssh', 'bicep', 'local-context', 'cache', 'webapp ssh', 'aks install-cli', 'aks get-credentials', 'aks browse', 'account set', 'account clear', 'acr login', 'network bastion', 'storage copy', 'storage azcopy', 'storage blob sync', 'storage blob directory', 'functionapp devops-pipeline', 'devops', 'pipelines', 'repos', 'artifacts', 'boards'];
 export function checkAz(args) {
   const cut = args.findIndex((a) => a.startsWith('-')), words = (cut < 0 ? args : args.slice(0, cut)).join(' ').toLowerCase();
@@ -65,6 +65,35 @@ export function checkAz(args) {
     const nameLike = /^--?[\w-]*(path|scope|name|prefix|id|ids|resource|url|filter)$/.test(args[i - 1] || '');
     if (bare.startsWith('/') && (isFile || (!nameLike && !/^\/(subscriptions|providers)\//i.test(bare) && fs.existsSync('/' + bare.split('/')[1])))) throw new UserError('Absolute file paths are turned off. Use files from your project folder, for example hello.txt.');
   });
+}
+
+const GCLOUD_OFF = ['auth', 'config', 'init', 'components', 'interactive', 'info', 'feedback', 'survey', 'docker', 'emulators', 'cloud-shell', 'meta', 'source', 'builds', 'app', 'firebase', 'workstations', 'compute ssh', 'compute scp', 'compute copy-files', 'compute config-ssh', 'compute start-iap-tunnel', 'compute connect-to-serial-port', 'compute reset-windows-password', 'compute tpus', 'container clusters get-credentials', 'container hub', 'container fleet', 'functions deploy', 'sql connect', 'iam service-accounts keys', 'infra-manager', 'terraform', 'run'];
+const GCLOUD_FLAGS = ['--account', '--access-token-file', '--configuration', '--credential-file-override', '--flags-file', '--impersonate-service-account', '--key-file', '--log-http', '--source'];
+export function checkGcloud(args) {
+  if (args[0]?.startsWith('-') && !['--version', '-v', '--help', '-h'].includes(args[0])) throw new UserError('Put the command first and the options after it.');
+  const at = args.findIndex((a) => a.startsWith('-')), all = (at < 0 ? args : args.slice(0, at)).map((w) => w.toLowerCase()), words = (['alpha', 'beta'].includes(all[0]) ? all.slice(1) : all).join(' ');
+  // Looking at the settings is fine. Changing them is not.
+  const off = words !== 'config list' && GCLOUD_OFF.find((x) => words === x || words.startsWith(x + ' '));
+  if (off) throw new UserError(['auth', 'config', 'init'].includes(off) ? `"gcloud ${off}" is turned off: you are already signed in to your own simulated project.` : `"gcloud ${off}" is turned off in this training environment.`);
+  // Without this, an option in front of a subcommand would hide the subcommand from the check above.
+  if (at >= 0 && GCLOUD_OFF.some((x) => x.includes(' ') && x.startsWith(words + ' ') && args.slice(at).some((a) => x.slice(words.length + 1).split(' ')[0] === a.toLowerCase()))) throw new UserError('Put the whole command first and the options after it.');
+  args.forEach((a, i) => {
+    const flag = a.split('=')[0];
+    // gcloud also accepts shortened flags such as --impersonate, so compare as prefixes.
+    if (flag.length > 3 && flag.startsWith('--') && GCLOUD_FLAGS.some((b) => b === flag || (b.startsWith(flag) && !['--source', '--account'].includes(b)))) throw new UserError(`${flag} is turned off so that commands always go to your simulated project.`);
+    if (/^gs:\/\//.test(a)) return;
+    // Lists such as --metadata-from-file=startup-script=web.sh,other=b.sh hold more than one file name.
+    for (const part of a.replace(/^--?[\w-]+=/, '').split(',')) for (const bare of [part, part.replace(/^[\w.-]+=/, '')].map((s) => s.replace(/^file:\/\//i, ''))) {
+      if (/^gs:\/\//.test(bare)) continue;
+      if (/(^|\/)\.\.(\/|$)/.test(bare) || bare.startsWith('~')) throw new UserError('Use files from your own project folder only.');
+      if (/^(\.\/)?(\.[^/.]|simulator_|terraform\.tfstate)/.test(bare)) throw new UserError('Hidden files and the files this app manages are off limits.');
+      const nameLike = /^--?[\w-]*(path|paths|name|prefix|filter|format|network|subnet|role|member|request-path)$/;
+      if (bare.startsWith('/') && !nameLike.test(args[i - 1] || '') && !nameLike.test(flag) && fs.existsSync('/' + bare.split('/')[1])) throw new UserError('Absolute file paths are turned off. Use files from your project folder, for example hello.txt.');
+    }
+  });
+  const target = args.filter((a) => !a.startsWith('-')).at(-1) || '';
+  // Whole folders could bring files that the editor would have refused.
+  if (/^storage (cp|mv|rsync)\b/.test(words) && !target.startsWith('gs://') && (/^storage rsync/.test(words) || args.some((a) => /^(-[a-zA-Z]*[rR]|--recursive)$/.test(a)))) throw new UserError('Download files one by one. Copying whole folders to the project folder is turned off.');
 }
 
 const TF_COMMANDS = ['init', 'plan', 'apply', 'destroy', 'validate', 'fmt', 'state', 'output', 'show', 'version', 'providers', 'graph', 'import', 'taint', 'untaint', 'refresh', 'get'];
@@ -83,7 +112,7 @@ export function checkFile(name, content) {
   if (typeof content !== 'string' || content.length > 200_000) throw new UserError('Files can be up to 200 KB.');
   if (!name.endsWith('.tf')) return;
   const code = content.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*(#|\/\/).*$/gm, '');
-  if (/^\s*provisioner\b/m.test(code) || /[{;]\s*provisioner\b/.test(code)) throw new UserError('provisioner blocks are turned off here because they run commands on the training server. Use user_data instead, which is also what AWS recommends.');
+  if (/^\s*provisioner\b/m.test(code) || /[{;]\s*provisioner\b/.test(code)) throw new UserError('provisioner blocks are turned off here because they run commands on the training server. Use a startup script (user_data on AWS, custom_data on Azure, metadata_startup_script on Google Cloud) instead.');
   if (/\bbackend\s*"/.test(code) || /^\s*cloud\s*\{/m.test(code)) throw new UserError('Remote state backends are turned off here. State is kept in your project folder.');
   // Terraform reads files with the server's own rights, so keep it in the project folder.
   if (/\b(templatefile|file(set|exists|md5|sha1|sha256|sha512|base64(sha256|sha512)?)?)\s*\(\s*"(\/|~|[^"]*\.\.)/.test(code)) throw new UserError('Use files from your own project folder only, for example file("hello.txt").');
@@ -117,7 +146,6 @@ ${TF_ENDPOINTS.map((s) => `    ${s.padEnd(14)} = "${url}"`).join('\n')}
   }
 }
 `;
-  for (const f of ['simulator_override.tf', 'simulator_provider.tf']) fs.rmSync(path.join(dir, f), { force: true });
   fs.writeFileSync(path.join(dir, hasProvider ? 'simulator_override.tf' : 'simulator_provider.tf'), body);
   return body;
 }
@@ -139,11 +167,30 @@ ${hasProvider ? '' : '  features {}\n\n'}  subscription_id = "${subscriptionId(w
   use_cli         = false
 }
 `;
-  for (const f of ['simulator_azure_override.tf', 'simulator_azure_provider.tf']) fs.rmSync(path.join(dir, f), { force: true });
   fs.writeFileSync(path.join(dir, hasProvider ? 'simulator_azure_override.tf' : 'simulator_azure_provider.tf'), body);
   return body;
 }
-export const writeOverrideFor = (ws, dir) => (ws.cloud === 'azure' ? writeAzureOverride(dir, ws) : writeOverride(dir, ENGINES[ws.engine].url));
+/** Google Cloud works the same way: gcp-gateway.js answers the real host names, so only the project and a token are set here. */
+function writeGcpOverride(dir, ws) {
+  const tf = listFiles(dir).filter((f) => f.name.endsWith('.tf')).map((f) => f.content.replace(/^\s*#.*$/gm, '')).join('\n');
+  const hasProvider = /^\s*provider\s+"?google"?\s*\{/m.test(tf);
+  const body = `# Generated by Cloud Simulator. It signs Terraform in to your own simulated project.
+# Delete this file, run "gcloud auth application-default login" and set project, and the rest of your code works
+# against real Google Cloud.
+provider "google" {
+  project      = "${projectId(ws)}"${hasProvider ? '' : `\n  region       = "${GCP.region}"\n  zone         = "${GCP.zone}"`}
+  access_token = "${GCP.token}" # a made-up value that only the simulator accepts
+}
+`;
+  fs.writeFileSync(path.join(dir, hasProvider ? 'simulator_gcp_override.tf' : 'simulator_gcp_provider.tf'), body);
+  return body;
+}
+export function writeOverrideFor(ws, dir) {
+  // A download command could have left a file with a name like ours. Only what is written below may stay.
+  for (const f of fs.readdirSync(dir)) if (/^simulator_.*\.tf(\.json)?$/.test(f)) fs.rmSync(path.join(dir, f), { force: true, recursive: true });
+  if (ws.cloud === 'azure') return writeAzureOverride(dir, ws);
+  return ws.cloud === 'gcp' ? writeGcpOverride(dir, ws) : writeOverride(dir, ENGINES[ws.engine].url);
+}
 
 function azureEnv(ws) {
   const home = path.join(ws.dir, 'home'); fs.mkdirSync(home, { recursive: true });
@@ -168,8 +215,21 @@ function signIn(ws) {
   return signIns.get(dir);
 }
 
+function gcpEnv(ws) {
+  const project = projectId(ws), home = path.join(ws.dir, 'home'), config = path.join(home, `gcloud-${ws.gcpGen}`), token = path.join(config, 'simulator-token');
+  if (!fs.existsSync(token)) { fs.mkdirSync(config, { recursive: true, mode: 0o700 }); fs.writeFileSync(token, GCP.token, { mode: 0o600 }); }
+  return {
+    PATH: process.env.PATH, HOME: home, LANG: 'C.UTF-8', TERM: 'dumb', PAGER: 'cat', HTTPS_PROXY: gcpProxyUrl(project), HTTP_PROXY: gcpProxyUrl(project), NO_GCE_CHECK: 'true',
+    SSL_CERT_FILE: GCP_CA_FILE, REQUESTS_CA_BUNDLE: GCP_CA_FILE, CLOUDSDK_CORE_CUSTOM_CA_CERTS_FILE: GCP_CA_FILE, CHECKPOINT_DISABLE: '1', TF_IN_AUTOMATION: '1', ...(TF_CLI_CONFIG ? { TF_CLI_CONFIG_FILE: TF_CLI_CONFIG } : {}),
+    GOOGLE_PROJECT: project, GOOGLE_REGION: GCP.region, GOOGLE_ZONE: GCP.zone, GOOGLE_OAUTH_ACCESS_TOKEN: GCP.token,
+    CLOUDSDK_CONFIG: config, CLOUDSDK_AUTH_ACCESS_TOKEN_FILE: token, CLOUDSDK_CORE_ACCOUNT: GCP.user, CLOUDSDK_CORE_PROJECT: project, CLOUDSDK_COMPUTE_REGION: GCP.region, CLOUDSDK_COMPUTE_ZONE: GCP.zone, CLOUDSDK_RUN_REGION: GCP.region,
+    CLOUDSDK_CORE_CHECK_GCE_METADATA: 'false', CLOUDSDK_CORE_DISABLE_PROMPTS: '1', CLOUDSDK_CORE_DISABLE_USAGE_REPORTING: 'true', CLOUDSDK_CORE_DISABLE_FILE_LOGGING: 'true', CLOUDSDK_CORE_DISABLE_COLOR: 'true', CLOUDSDK_CORE_SHOW_STRUCTURED_LOGS: 'never',
+    CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK: 'true', CLOUDSDK_SURVEY_DISABLE_PROMPTS: 'true',
+  };
+}
 export async function childEnv(ws) {
   if (ws.cloud === 'azure') return azureEnv(ws);
+  if (ws.cloud === 'gcp') return gcpEnv(ws);
   const c = await credentials(ws), home = path.join(ws.dir, 'home');
   fs.mkdirSync(home, { recursive: true });
   return {
@@ -242,19 +302,24 @@ export async function runLine(ws, project, line, emit, as = null) {
   return code;
 }
 
+const CLI = { aws: 'aws', azure: 'az', gcp: 'gcloud' }, CLI_NAME = { aws: 'AWS CLI', azure: 'Azure CLI', gcp: 'gcloud CLI' }, CLI_CLOUD = { aws: 'aws', awslocal: 'aws', az: 'azure', gcloud: 'gcp' };
+const TF_PREFIX = { aws: 'aws', azure: 'azurerm', gcp: 'google' };
 /** as: { t, principal } runs an AWS CLI command with that role's or user's permissions. */
 async function runTool(ws, project, tool, args, sink, notify, as) {
   const cwd = projectDir(ws, project);
   if (as && /^(terraform|tflocal)$/.test(tool)) throw new UserError('Terraform needs broad permissions, so it runs as Admin here. Set "Run as" back to Admin.');
-  const azure = ws.cloud === 'azure';
+  const home = CLI_CLOUD[tool];
+  if (home && home !== ws.cloud) throw new UserError(ENABLED_CLOUDS.includes(home) ? `This workspace is set to ${CLOUD_NAMES[ws.cloud]}. Pick ${CLOUD_NAMES[home]} at the top of the page to use the ${CLI_NAME[home]}.` : howToEnable(home));
+  if (tool === 'gcloud') {
+    checkGcloud(args);
+    if (!args.some((a) => ['--help', '-h', '--version', '-v'].includes(a))) await requireEngine(ws);
+    return exec(GCLOUD_BIN, args, { cwd, env: gcpEnv(ws), emit: sink, timeout: 300_000 });
+  }
   if (tool === 'az') {
-    if (!AZURE_ENABLED) throw new UserError(AZURE_HOW);
-    if (!azure) throw new UserError('This workspace is set to AWS. Pick Azure at the top of the page to use the Azure CLI.');
     checkAz(args);
     if (!args.some((a) => ['--help', '-h', '--version', '-v'].includes(a))) { await requireEngine(ws); await signIn(ws); }
     return exec(AZ_BIN, args, { cwd, env: azureEnv(ws), emit: sink, timeout: 300_000 });
   }
-  if (azure && /^(aws|awslocal)$/.test(tool)) throw new UserError('This workspace is set to Azure. Pick AWS at the top of the page to use the AWS CLI.');
   if (tool === 'aws' || tool === 'awslocal') {
     checkAws(args);
     await requireEngine(ws);
@@ -278,14 +343,14 @@ async function runTool(ws, project, tool, args, sink, notify, as) {
     return f ? 0 : 1;
   }
   if (tool === 'help') {
-    sink(`Commands: ${azure ? 'az' : 'aws'} ..., terraform ..., ls, cat <file>\nPipes: | grep, | head, | tail, | sort, | wc -l\nEverything runs in your project folder against the simulated ${azure ? 'subscription' : 'account'}.\n`);
+    sink(`Commands: ${CLI[ws.cloud]} ..., terraform ..., ls, cat <file>\nPipes: | grep, | head, | tail, | sort, | wc -l\nEverything runs in your project folder against the simulated ${{ azure: 'subscription', gcp: 'project' }[ws.cloud] || 'account'}.\n`);
     return 0;
   }
-  throw new UserError(`"${tool}" is not available. This console runs ${azure ? 'az' : 'aws'}, terraform, ls, cat and help.`);
+  throw new UserError(`"${tool}" is not available. This console runs ${CLI[ws.cloud]}, terraform, ls, cat and help.`);
 }
 async function requireEngine(ws) {
   const space = spaceOf(ws);
-  if (!(await engineHealth(space)).up) throw new UserError(`${space === 'azure' ? 'The simulated Azure engine' : ENGINES[space].label} is not answering yet. It can take up to a minute to start. Try again shortly.`, 503);
+  if (!(await engineHealth(space)).up) throw new UserError(`${ENGINES[space]?.label || `The simulated ${CLOUD_NAMES[space]} engine`} is not answering yet. It can take up to a minute to start. Try again shortly.`, 503);
 }
 
 async function runTerraform(ws, project, args, emit, notify) {
@@ -296,8 +361,9 @@ async function runTerraform(ws, project, args, emit, notify) {
   const strange = fs.readdirSync(cwd).find((f) => /\.tf(\.json)?$/.test(f) && !f.startsWith('simulator_') && (!FILE.test(f) || f.endsWith('.tf.json')));
   if (strange) throw new UserError(`Remove ${strange} first. Only .tf files with plain names are allowed.`);
   const files = listFiles(cwd); for (const f of files) checkFile(f.name, f.content);
-  const other = ws.cloud === 'azure' ? 'aws' : 'azurerm', code = files.filter((f) => f.name.endsWith('.tf')).map((f) => f.content.replace(/^\s*(#|\/\/).*$/gm, '')).join('\n');
-  if (new RegExp(`^\\s*(resource|data)\\s+"${other}_`, 'm').test(code)) throw new UserError(ws.cloud === 'azure' ? 'This project has aws_ resources, but the workspace is set to Azure. Pick AWS at the top of the page, or use azurerm_ resources.' : AZURE_ENABLED ? 'This project has azurerm_ resources, but the workspace is set to AWS. Pick Azure at the top of the page to run them.' : AZURE_HOW);
+  const code = files.filter((f) => f.name.endsWith('.tf')).map((f) => f.content.replace(/^\s*(#|\/\/).*$/gm, '')).join('\n');
+  const other = CLOUDS.find((c) => c !== ws.cloud && new RegExp(`^\\s*(resource|data)\\s+"${TF_PREFIX[c]}_`, 'm').test(code));
+  if (other) throw new UserError(ENABLED_CLOUDS.includes(other) ? `This project has ${TF_PREFIX[other]}_ resources, but the workspace is set to ${CLOUD_NAMES[ws.cloud]}. Pick ${CLOUD_NAMES[other]} at the top of the page, or use ${TF_PREFIX[ws.cloud]}_ resources.` : howToEnable(other));
   if (TF_NEEDS_ENGINE.includes(cmd)) await requireEngine(ws);
   if (['apply', 'destroy'].includes(cmd) && !args.includes('-auto-approve') && !args.includes('--auto-approve')) {
     emit(`This console cannot answer the yes/no question, so add -auto-approve:\n  terraform ${cmd} -auto-approve\nRun terraform plan first and read it. That is your chance to say no.\n`);

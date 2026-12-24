@@ -1,9 +1,9 @@
 {
   "name": "cloud-packet-tracer",
-  "version": "2.2.0",
+  "version": "2.3.0",
   "private": true,
   "type": "module",
-  "description": "Cisco Packet Tracer, but for cloud: real Terraform and cloud CLIs against simulated AWS and Azure",
+  "description": "Cisco Packet Tracer, but for cloud: real Terraform and cloud CLIs against simulated AWS, Azure and Google Cloud",
   "scripts": {
     "start": "node server/index.js",
     "test": "node --test test/unit.test.js",
@@ -11,7 +11,9 @@
     "test:ui": "node test/ui.mjs",
     "test:ui-updates": "node test/ui-updates-pin.mjs",
     "test:api-azure": "node test/api-azure.mjs",
-    "test:ui-azure": "node test/ui-azure.mjs"
+    "test:ui-azure": "node test/ui-azure.mjs",
+    "test:api-gcp": "node test/api-gcp.mjs",
+    "test:ui-gcp": "node test/ui-gcp.mjs"
   },
   "engines": {
     "node": ">=22"

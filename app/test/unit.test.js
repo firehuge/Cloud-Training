@@ -206,8 +206,8 @@ test('S3 from a private server needs an endpoint and IAM', () => {
 
 // ---------- exam content ----------
 const { QUESTIONS, EXAMS, TOPICS } = await import('../public/questions.js');
-const core = await import('../public/exam-core.js'), { ROWS } = await import('../public/crosscloud.js'), { NOTES, AZURE_NOTES } = await import('../public/study.js'), { LABS } = await import('../server/labs.js'), { AZURE_LABS } = await import('../server/labs-azure.js');
-const labsOf = (cloud) => (cloud === 'azure' ? AZURE_LABS : LABS), notesOf = (cloud) => (cloud === 'azure' ? AZURE_NOTES : NOTES);
+const core = await import('../public/exam-core.js'), { ROWS } = await import('../public/crosscloud.js'), { NOTES, AZURE_NOTES, GCP_NOTES } = await import('../public/study.js'), { LABS } = await import('../server/labs.js'), { AZURE_LABS } = await import('../server/labs-azure.js'), { GCP_LABS } = await import('../server/labs-gcp.js');
+const labsOf = (cloud) => ({ aws: LABS, azure: AZURE_LABS, gcp: GCP_LABS })[cloud], notesOf = (cloud) => ({ aws: NOTES, azure: AZURE_NOTES, gcp: GCP_NOTES })[cloud];
 test('question bank is complete and consistent', () => {
   assert.ok(QUESTIONS.length >= 40); assert.equal(new Set(QUESTIONS.map((q) => q.id)).size, QUESTIONS.length); assert.equal(new Set(QUESTIONS.map((q) => q.text)).size, QUESTIONS.length);
   for (const q of QUESTIONS) {
@@ -216,11 +216,11 @@ test('question bank is complete and consistent', () => {
   }
   for (const [k, e] of Object.entries(EXAMS)) { assert.equal(e.domains.reduce((n, d) => n + d.weight, 0), 100); assert.ok(core.questionsFor(k).length >= 20); }
   for (const k of Object.keys(TOPICS)) assert.ok(QUESTIONS.some((q) => q.topic === k), k);
-  for (const cloud of ['aws', 'azure']) {
+  for (const cloud of ['aws', 'azure', 'gcp']) {
     const topics = new Set(QUESTIONS.filter((q) => EXAMS[q.exam].cloud === cloud).map((q) => q.topic)); assert.deepEqual(Object.keys(notesOf(cloud)).sort(), [...topics].sort());
     for (const n of Object.values(notesOf(cloud))) for (const l of n.labs) assert.ok(labsOf(cloud).some((x) => x.id === l), l);
   }
-  for (const l of AZURE_LABS) assert.ok(QUESTIONS.some((q) => q.lab === l.id), `no question links to ${l.id}`);
+  for (const l of [...AZURE_LABS, ...GCP_LABS]) assert.ok(QUESTIONS.some((q) => q.lab === l.id), `no question links to ${l.id}`);
   for (const r of ROWS) for (const c of ['aws', 'azure', 'gcp', 'oci']) assert.ok(r[c][0], r.job);
 });
 test('exam scoring and mock selection', () => {
@@ -282,6 +282,67 @@ test('the Azure canvas draws and explains every resource', () => {
 });
 test('Azure labs are complete', () => {
   assert.deepEqual(AZURE_LABS.map((l) => l.id), [1, 2, 3, 4, 5, 6].map((n) => 'azure-lab' + n)); for (const l of AZURE_LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
+});
+
+// ---------- Google Cloud ----------
+const { endpointHealth, fwDecision, gcpTrace, serviceFor } = await import('../server/gcp-trace.js'), { GCP_KINDS, gcpDetails, gcpDrop, gcpForms, layoutGcp } = await import('../public/gcp.js'), { GCP_CREATORS } = await import('../server/gcp-create.js');
+const gcpDoor = await import('../server/gcp-gateway.js'), { projectId } = await import('../server/workspaces.js'), { checkGcloud } = await import('../server/runner.js'), { CLOUDS, cloudOf, labName } = await import('../public/clouds.js'), { gcpReserved } = await import('../public/cidr.js');
+const LB_RANGES = ['35.191.0.0/16', '130.211.0.0/22'];
+const fwRule = (o) => ({ id: 'fw/' + (o.name || 'web'), kind: 'fw', name: 'web', vpc: 'net/a', priority: 1000, dir: 'ingress', allow: true, disabled: false, what: [{ proto: 'tcp', ports: ['80'] }], from: LB_RANGES, to: [], fromTags: [], tags: ['web'], fromAccounts: [], accounts: [], ...o });
+/** Two web servers behind a global load balancer, a third with its own address in another region, and one of everything else. */
+function gcpNet() {
+  const vm = (n, o = {}) => ({ id: 'vm/' + n, kind: 'vm', name: 'vm' + n, zone: 'us-central1-a', region: 'us-central1', size: 'e2-small', state: 'running', tags: ['web'], vpc: 'net/a', subnet: 'sub/a', privateIp: '10.0.1.' + (1 + n), publicIp: '', ip: '', external: false, account: '', userData: '#!/bin/bash\napt-get install -y nginx\n', ...o });
+  return { cloud: 'gcp', engine: 'gcp', account: 'cloudsim-0000000000', principals: [], raw: {}, vpcs: [{ id: 'net/a', kind: 'vpc', name: 'a' }, { id: 'net/b', kind: 'vpc', name: 'b' }],
+    subnets: [{ id: 'sub/a', kind: 'subnet', name: 'web', vpc: 'net/a', region: 'us-central1', cidr: '10.0.1.0/24' }, { id: 'sub/b', kind: 'subnet', name: 'eu', vpc: 'net/a', region: 'europe-west1', cidr: '10.0.2.0/24' }], firewalls: [fwRule({})],
+    vms: [vm(1), vm(2), vm(3, { subnet: 'sub/b', region: 'europe-west1', zone: 'europe-west1-b', privateIp: '10.0.2.2', publicIp: '203.0.113.9', external: true, tags: ['edge'] })], ips: [{ id: 'ip/a', kind: 'ip', name: 'front', region: '', address: '203.0.113.1' }],
+    checks: [{ id: 'hc', kind: 'check', name: 'hc', port: 80, path: '/' }], negs: [{ id: 'neg', kind: 'neg', name: 'neg', vpc: 'net/a', zone: 'us-central1-a', endpoints: [{ vm: 'vm/1', name: 'vm1', ip: '10.0.1.2', port: 80 }, { vm: 'vm/2', name: 'vm2', ip: '10.0.1.3', port: 80 }] }], services: [{ id: 'bs', kind: 'service', name: 'bs', check: 'hc', negs: ['neg'] }],
+    lbs: [{ id: 'lb', kind: 'lb', name: 'lb', service: 'bs', proxies: [], fronts: [{ id: 'fr', name: 'fr', address: '203.0.113.1', ip: 'ip/a', port: 80 }], hosts: [], matchers: [] }], roles: [{ who: 'serviceAccount:app@cloudsim-0000000000.iam.gserviceaccount.com', role: 'roles/viewer', scope: 'project', scopeName: 'p' }],
+    accounts: [{ id: 'sa', kind: 'account', name: 'app', email: 'app@cloudsim-0000000000.iam.gserviceaccount.com', title: '' }], buckets: [{ id: 'buckets/docs', kind: 'bucket', name: 'docs', location: 'US', storageClass: 'STANDARD', versioning: true, uniform: true, prevention: false, lifecycle: [{ action: 'Delete', to: '', newer: 3 }], objects: [{ name: 'a.txt', size: 3, live: true, generation: '1' }] }],
+    secrets: [{ id: 'secrets/db', kind: 'secret', name: 'db', versions: [{ id: '1', state: 'enabled' }] }], zones: [{ id: 'z', kind: 'zone', name: 'shop', domain: 'shop.example.', private: false, records: [{ name: 'www.shop.example.', type: 'A', ttl: 60, values: ['203.0.113.1'] }] }] };
+}
+const gcpSite = (edit, to = 'http://203.0.113.1/', o = {}) => { const t = gcpNet(); edit?.(t); return gcpTrace(t, { to, ...o }); };
+test('Google Cloud firewall: priority, deny first, tags and the two built-in rules', () => {
+  const ask = (rules, o = {}, vm = 0) => { const t = gcpNet(); t.firewalls = rules; return fwDecision(t, t.vms[vm], o.dir || 'ingress', { ip: '198.51.100.24', proto: 'tcp', port: 80, ...o }); }, open = { from: ['0.0.0.0/0'] };
+  assert.equal(ask([]).allow, false); assert.equal(ask([], { dir: 'egress' }).allow, true); assert.equal(ask([fwRule(open)]).allow, true); assert.equal(ask([fwRule(open)], {}, 2).allow, false, 'the tag does not match'); assert.equal(ask([fwRule({ ...open, tags: [] })], {}, 2).allow, true);
+  assert.equal(ask([fwRule(open), fwRule({ ...open, name: 'no', priority: 900, allow: false })]).rule.name, 'no'); assert.equal(ask([fwRule(open), fwRule({ ...open, name: 'no', allow: false })]).allow, false, 'deny wins at the same number'); assert.equal(ask([fwRule({ ...open, disabled: true })]).allow, false);
+  assert.equal(ask([fwRule({ ...open, vpc: 'net/b' })]).allow, false); assert.equal(ask([fwRule({ ...open, what: [{ proto: 'tcp', ports: ['8000-8080'] }] })], { port: 8044 }).allow, true); assert.equal(ask([fwRule(open)], { proto: 'udp' }).allow, false);
+  const t = gcpNet(); t.firewalls = [fwRule({ from: [], fromTags: ['edge'] })]; assert.equal(fwDecision(t, t.vms[0], 'ingress', { ip: '10.0.2.2', from: t.vms[2], proto: 'tcp', port: 80 }).allow, true); assert.equal(fwDecision(t, t.vms[0], 'ingress', { ip: '10.0.1.3', from: t.vms[1], proto: 'tcp', port: 80 }).allow, false);
+});
+test('Google Cloud load balancer: health checks, power state and URL maps', () => {
+  assert.equal(gcpSite().code, '200 OK'); assert.equal(gcpSite(null, 'http://www.shop.example/').ok, true); assert.equal(gcpSite(null, 'http://nope.shop.example/').code, 'ERR_NAME_NOT_RESOLVED'); assert.equal(gcpSite(null, 'http://203.0.113.1:81/').ok, false);
+  const shut = gcpSite((t) => { t.firewalls[0].from = ['10.0.0.0/8']; }); assert.equal(shut.status, 502); assert.match(shut.hops.at(-1).fix, /35\.191\.0\.0\/16,130\.211\.0\.0\/22/); assert.equal(gcpSite((t) => { t.negs[0].endpoints = []; }).status, 502);
+  assert.equal(gcpSite((t) => { t.vms[0].state = 'terminated'; }).page.servedBy, 'vm2'); const t = gcpNet(); t.vms[0].userData = ''; assert.match(endpointHealth(t, t.services[0], t.negs[0].endpoints[0]).reason, /Nothing listens/);
+  t.lbs[0].hosts = [{ hosts: ['*.shop.example'], matcher: 'm' }]; t.lbs[0].matchers = [{ name: 'm', service: 'bs', rules: [{ paths: ['/api/*'], service: 'api' }] }]; t.services.push({ id: 'api', name: 'api', negs: [] });
+  assert.equal(serviceFor(t, t.lbs[0], 'www.shop.example', '/api/1').id, 'api'); assert.equal(serviceFor(t, t.lbs[0], 'www.shop.example', '/').id, 'bs'); assert.equal(serviceFor(t, t.lbs[0], 'other.example', '/api/1').id, 'bs');
+});
+test('Google Cloud packets: one VPC spans regions, private servers and buckets', () => {
+  const inside = (rules, o) => gcpSite((t) => { t.firewalls = rules; }, 'http://10.0.2.2/', { from: 'vm/1', ...o });
+  assert.equal(inside([]).code, 'ERR_CONNECTION_TIMED_OUT'); assert.equal(inside([fwRule({ from: ['10.0.1.0/24'], tags: [] })]).ok, true); assert.equal(gcpSite((t) => { t.vms[2].vpc = 'net/b'; }, 'http://10.0.2.2/', { from: 'vm/1' }).hops.at(-1).title, 'No path between the networks');
+  assert.equal(gcpSite(null, 'http://10.0.1.2/').ok, false); assert.match(gcpSite(null, 'http://203.0.113.200/', { from: 'vm/1' }).hops.at(-1).detail, /no external IP/); assert.equal(gcpSite(null, '203.0.113.9', { protocol: 'icmp' }).ok, false);
+  const file = (edit, name = 'a.txt') => gcpSite(edit, 'https://storage.googleapis.com/docs/' + name).status, open = (t) => t.roles.push({ who: 'allUsers', role: 'roles/storage.objectViewer', scope: 'buckets/docs' });
+  assert.equal(file(), 403); assert.equal(file(open), 200); assert.equal(file(open, 'b.txt'), 404); assert.equal(file((t) => { open(t); t.buckets[0].prevention = true; }), 403); assert.equal(gcpSite(null, 'https://nope.storage.googleapis.com/a').status, 404);
+});
+test('the gcloud console cannot leave the simulator or the project', () => {
+  const run = (l) => checkGcloud(tokenize(l)[0] instanceof Array ? tokenize(l)[0].slice(1) : tokenize(l).slice(1));
+  for (const bad of ['gcloud auth login', 'gcloud config set project x', 'gcloud components update', 'gcloud compute ssh vm1', 'gcloud storage cp /etc/passwd gs://a', 'gcloud storage cp ../x gs://a', 'gcloud secrets versions add a --data-file=/etc/passwd', 'gcloud compute networks list --account x', 'gcloud compute networks list --flags-file x']) assert.throws(() => run(bad), bad);
+  for (const good of ['gcloud compute networks list', 'gcloud config list', 'gcloud storage cp hello.txt gs://a/hello.txt', 'gcloud secrets versions add a --data-file new.txt']) assert.doesNotThrow(() => run(good), good);
+  for (const h of ['compute.googleapis.com', 'storage.googleapis.com', 'secretmanager.googleapis.com']) assert.ok(gcpDoor.allowedHost(h), h); for (const h of ['example.com', 'evil.compute.googleapis.com', 'googleapis.com.evil.example', 'registry.terraform.io', 'dl.google.com']) assert.ok(!gcpDoor.allowedHost(h), h);
+  assert.match(projectId({ name: 'a', gcpGen: 0 }), /^cloudsim-[0-9a-f]{10}$/); assert.notEqual(projectId({ name: 'a', gcpGen: 0 }), projectId({ name: 'b', gcpGen: 0 })); assert.notEqual(projectId({ name: 'a', gcpGen: 0 }), projectId({ name: 'a', gcpGen: 1 }));
+  assert.equal(gcpDoor.crc32c(Buffer.from('123456789')), 0xe3069283); const parts = gcpDoor.readBatch('multipart/mixed; boundary="b"', '--b\r\nContent-ID: <1>\r\n\r\nGET https://compute.googleapis.com/compute/v1/projects/p HTTP/1.1\r\n\r\n\r\n--b--'); assert.deepEqual([parts.length, parts[0].id, parts[0].method, parts[0].url], [1, '1', 'GET', '/compute/v1/projects/p']);
+});
+test('the Google Cloud canvas draws and explains every resource', () => {
+  const t = gcpNet(), m = layoutGcp(t), all = Object.values(t).filter(Array.isArray).flat().filter((x) => x.kind), facts = (o) => JSON.stringify(o);
+  for (const x of all) { assert.ok(m.pos[x.id], 'not on the canvas: ' + x.id); assert.ok(GCP_KINDS[x.kind], x.kind); const d = gcpDetails(t, x, facts); assert.ok(d.body && Array.isArray(d.buttons), x.id); assert.doesNotMatch(d.body, /undefined|NaN/, x.id); }
+  assert.doesNotMatch(m.svg, /undefined|NaN/); assert.equal(m.empty, false); assert.equal(layoutGcp(Object.fromEntries(Object.entries(t).map(([k, v]) => [k, Array.isArray(v) ? [] : v]))).empty, true); assert.ok(layoutGcp({ ...t, lbs: [] }).pos.neg, 'an endpoint group without a load balancer is still drawn');
+  const evil = gcpNet(); evil.vpcs[0].name = evil.buckets[0].name = evil.vms[0].name = '<img src=x>'; assert.doesNotMatch(layoutGcp(evil).svg, /<img/); assert.doesNotMatch(gcpDetails(evil, evil.vpcs[0], () => '').body, /<img/);
+  assert.deepEqual(Object.keys(gcpForms(() => t)).sort(), Object.keys(GCP_CREATORS).sort()); assert.deepEqual([gcpDrop(t, ['sub/b']).vpc, gcpDrop(t, ['net/b']).vpc], ['net/a', 'net/b']);
+});
+test('Google Cloud labs are complete, and names follow the cloud', () => {
+  assert.deepEqual(GCP_LABS.map((l) => l.id), [1, 2, 3, 4, 5, 6].map((n) => 'gcp-lab' + n)); for (const l of GCP_LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
+  assert.deepEqual(['lab4', 'azure-lab2', 'gcp-lab6'].map(labName), ['Lab 4', 'Azure Lab 2', 'GCP Lab 6']); assert.deepEqual(['sandbox', 'azure-sandbox', 'gcp-lab1'].map(cloudOf), ['aws', 'azure', 'gcp']);
+});
+test('Google Cloud keeps four addresses in a subnet', () => {
+  assert.deepEqual(gcpReserved('10.0.0.0/24').map((r) => r.ip), ['10.0.0.0', '10.0.0.1', '10.0.0.254', '10.0.0.255']); assert.deepEqual(gcpReserved('10.0.0.8/29').map((r) => r.ip), ['10.0.0.8', '10.0.0.9', '10.0.0.14', '10.0.0.15']); assert.deepEqual(gcpReserved('10.0.0.0/30'), []); assert.deepEqual([CLOUDS.gcp.large, CLOUDS.gcp.small], [8, 29]);
 });
 
 // ---------- updates ----------

@@ -1,5 +1,6 @@
 // The Azure side of the page: how resources are drawn, explained and created, and which az commands to try.
 import { esc, icon, clip as cut, SUB_W, CHIP_W, CHIP_H, GAP } from './canvas.js';
+import { contains, nextFree, overlaps, parseCidr } from './cidr.js';
 
 const same = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
 const both = (t, a, b) => [[a, b], [b, a]].every(([x, y]) => t.vnets.find((v) => v.id === x)?.peerings.some((p) => p.to === y));
@@ -117,6 +118,21 @@ export function azureForms(topo) {
     storage: { title: 'Storage account', g: 'Storage', f: [group, ['name', 'Name (must be unique, letters and numbers)', 'text', () => 'st' + topo().account.slice(0, 8)]] },
     container: { title: 'Blob container', g: 'Storage', f: [['storage', 'Storage account', 'select', pick('storage')], ['name', 'Name', 'text', 'files']] },
   };
+}
+
+/** Fills in the next free range for a subnet, and warns about networks that could never be joined. */
+export function azureNote(type, v, n, form, topo) {
+  if (type === 'vnet') { const hit = topo.vnets.find((q) => q.cidrs.some((c) => overlaps(c, v.cidr))); if (hit) n.textContent = `This overlaps with ${hit.name} (${hit.cidrs.join(', ')}). Azure allows it, but you could never peer the two.`; }
+  if (type === 'subnet') {
+    const net = topo.vnets.find((q) => q.id === v.vnet), taken = topo.subnets.filter((s) => s.vnet === v.vnet).map((s) => s.cidr); if (!net) return;
+    if (form.dataset.vnet !== net.id) { form.dataset.vnet = net.id; v.cidr = form.elements.cidr.value = nextFree(net.cidrs[0], taken, Math.max(24, parseCidr(net.cidrs[0]).prefix)) || ''; }
+    n.textContent = taken.some((c) => overlaps(c, v.cidr)) ? 'This range overlaps with another subnet in the network.' : parseCidr(v.cidr) && !net.cidrs.some((c) => contains(c, v.cidr)) ? `This range is outside ${net.name} (${net.cidrs.join(', ')}).` : '';
+  }
+}
+/** What a palette item dropped on the canvas already knows. */
+export function azureDrop(t, ids, type) {
+  const at = (list) => t[list].find((x) => ids.includes(x.id))?.id, subnet = t.subnets.find((s) => ids.includes(s.id));
+  return { group: at('groups'), vnet: at('vnets') || subnet?.vnet, nsg: at('nsgs') || (type === 'rule' ? subnet?.nsg : undefined), storage: at('storage') };
 }
 
 export const AZURE_PRESETS = [

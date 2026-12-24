@@ -1,6 +1,6 @@
 // One row per job: what it is called, how to make one from the command line, and the Terraform resource.
 // Each cloud is [service, CLI command, Terraform resource]. The note says where the match is not exact.
-export const CERTS = { aws: 'CLF-C02, SAA-C03', azure: 'AZ-900, AZ-104', gcp: 'Cloud Digital Leader, Associate Cloud Engineer', oci: 'OCI Foundations, Architect Associate' };
+export const CERTS = { aws: 'CLF-C02, SAA-C03', azure: 'AZ-900, AZ-104', gcp: 'ACE, PCA', oci: 'OCI Foundations, Architect Associate' };
 const r = (group, job, aws, azure, gcp, oci, note) => ({ group, job, aws, azure, gcp, oci, note });
 export const ROWS = [
   r('Compute', 'Virtual machine', ['EC2', 'aws ec2 run-instances', 'aws_instance'], ['Virtual Machines', 'az vm create', 'azurerm_linux_virtual_machine'], ['Compute Engine', 'gcloud compute instances create', 'google_compute_instance'], ['Compute', 'oci compute instance launch', 'oci_core_instance'], 'In Azure every resource must be in a resource group. In OCI everything is in a compartment.'),

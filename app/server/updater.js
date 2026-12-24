@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
-import { APP_VERSION, DATA_DIR } from './config.js';
+import { APP_VERSION, CLOUDS, CLOUD_NAMES, DATA_DIR, ENABLED_CLOUDS } from './config.js';
 import { UserError } from './workspaces.js';
 
 // Updates come from the GitHub Releases of this project, and only when someone presses the button.
@@ -94,6 +94,17 @@ export function checkForUpdate() {
   return checking;
 }
 
+// ---------- clouds ----------
+/** The only lists a request may name. The host updater has the same list and checks it again. AWS is always part of it. */
+export const CLOUD_SETS = ['aws', 'aws,azure', 'aws,gcp', 'aws,azure,gcp'];
+/** Returns the list when it is one of CLOUD_SETS and null when none was given. Anything else is refused, not repaired. */
+export function parseClouds(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'string' || !CLOUD_SETS.includes(value)) throw new UserError(`The clouds must be one of these lists: ${CLOUD_SETS.join(' or ')}.`);
+  return value;
+}
+const INSTALLED = ENABLED_CLOUDS.join(',');
+
 // ---------- installing ----------
 /** True when the host side is installed and this server may leave a request for it. */
 function canApply() {
@@ -105,10 +116,10 @@ function progress(now = Date.now()) {
   const asked = readJson(file('request.json')), s = readJson(file('status.json'));
   if (asked && asked.id !== s?.id) {
     const slow = now - asked.at > PICKUP_LIMIT;
-    return { state: slow ? 'failed' : 'queued', version: String(asked.version), percent: 2, message: slow ? 'The updater on the server did not start. The server administrator can look with: sudo systemctl status cloud-simulator-update.path' : 'Waiting for the server to start the update.' };
+    return { state: slow ? 'failed' : 'queued', version: String(asked.version), clouds: CLOUD_SETS.includes(asked.clouds) ? asked.clouds : null, percent: 2, message: slow ? 'The updater on the server did not start. The server administrator can look with: sudo systemctl status cloud-simulator-update.path' : 'Waiting for the server to start the update.' };
   }
   if (!s || !['running', 'done', 'failed'].includes(s.state)) return null;
-  const out = { state: s.state, version: String(s.version || ''), from: String(s.from || ''), percent: Math.max(0, Math.min(100, Number(s.percent) || 0)), message: String(s.message || '').slice(0, 500), rolledBack: s.rolledBack === true, updatedAt: s.updatedAt || null };
+  const out = { state: s.state, version: String(s.version || ''), from: String(s.from || ''), clouds: CLOUD_SETS.includes(s.clouds) ? s.clouds : null, percent: Math.max(0, Math.min(100, Number(s.percent) || 0)), message: String(s.message || '').slice(0, 500), rolledBack: s.rolledBack === true, updatedAt: s.updatedAt || null };
   if (s.state === 'running' && now - Date.parse(s.updatedAt) > RUNNING_LIMIT) return { ...out, state: 'failed', message: 'The update stopped without finishing. The server administrator can read /var/log/cloud-simulator-update.log.' };
   return out;
 }
@@ -117,16 +128,27 @@ const busy = (p) => p?.state === 'queued' || p?.state === 'running';
 export function updateStatus() {
   const last = readJson(LAST);
   // A check made by an older version may offer the version that is running now.
-  return { current: APP_VERSION, canApply: canApply(), last: last?.checkedBy === APP_VERSION ? last : null, progress: progress() };
+  return { current: APP_VERSION, canApply: canApply(), last: last?.checkedBy === APP_VERSION ? last : null, progress: progress(),
+    clouds: { installed: ENABLED_CLOUDS, all: CLOUDS.map((id) => ({ id, name: CLOUD_NAMES[id] })), canChange: canApply() && readJson(file('host.json'))?.clouds === true } };
 }
-export function requestUpdate(version) {
-  const { last, progress: p } = updateStatus();
+/**
+ * Asks the host for a newer version, for other clouds, or for both at once. Other clouds on the installed version
+ * need no release: the host runs its own installer again.
+ */
+export function requestUpdate(version, cloudList) {
+  const clouds = parseClouds(cloudList), changed = clouds !== null && clouds !== INSTALLED;
+  const { last, progress: p, clouds: { canChange } } = updateStatus();
   if (!canApply()) throw new UserError('This server cannot install updates from the web page. Use the command shown in the Updates window.', 409);
   if (busy(p)) throw new UserError('An update is already running.', 409);
-  if (!last?.ok || last.version !== version) throw new UserError('Check for updates first.', 409);
-  if (!last.available || !newer(version, APP_VERSION)) throw new UserError('That version is not newer than the one installed.', 409);
-  if (!last.signed) throw new UserError(last.problem || 'The signature of this release was not checked.', 409);
+  if (changed && !canChange) throw new UserError('The updater on this server is too old to change the clouds. Use the command shown in the Updates window.', 409);
+  if (clouds !== null && version === APP_VERSION) {
+    if (!changed) throw new UserError('These clouds are installed already.', 409);
+  } else {
+    if (!last?.ok || last.version !== version) throw new UserError('Check for updates first.', 409);
+    if (!last.available || !newer(version, APP_VERSION)) throw new UserError('That version is not newer than the one installed.', 409);
+    if (!last.signed) throw new UserError(last.problem || 'The signature of this release was not checked.', 409);
+  }
   fs.rmSync(file('request.json'), { force: true, recursive: true });
-  writeJson(file('request.json'), { id: randomUUID(), version, tag: `v${version}`, at: Date.now() });
+  writeJson(file('request.json'), { id: randomUUID(), version, tag: `v${version}`, ...(changed ? { clouds } : {}), at: Date.now() });
   return updateStatus();
 }

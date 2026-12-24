@@ -1,5 +1,8 @@
 # syntax=docker/dockerfile:1
 # Everything the web app needs, with exact versions, so trainees need nothing but a browser.
+# 1 adds the gcloud CLI and the google provider. docker-compose.gcp.yml sets it.
+ARG INSTALL_GCP=0
+
 FROM hashicorp/terraform:1.17.3 AS terraform
 
 FROM node:24-bookworm-slim AS tools
@@ -27,8 +30,33 @@ COPY terraform/azure/versions.tf /tmp/azure-providers/
 RUN mkdir -p /opt/azure-providers && cd /tmp/azure-providers \
   && TF_PLUGIN_CACHE_DIR=/opt/azure-providers terraform init -no-color
 
+# Google Cloud is optional too. It can be added with or without Azure, so it is a set of files instead of a target.
+# Docker builds only the stage that is used below: without INSTALL_GCP=1 nothing of this is downloaded.
+FROM node:24-bookworm-slim AS gcp-files-0
+RUN mkdir /addon
+
+FROM tools AS gcp-files-1
+ARG GCLOUD_VERSION=596.0.2
+RUN case "$(uname -m)" in \
+    x86_64) arch=x86_64 sum=afa23b16c3c9fafd20eaab4b538d945584d8d5696adcd4a4183f0cc878ca974b ;; \
+    aarch64) arch=arm sum=30a6304684631dde78e612c28a341bb96428b88a119f988f026e5ed8c4212868; apt-get update; apt-get install -y --no-install-recommends python3 ;; \
+    *) echo "There is no gcloud CLI for $(uname -m)." >&2; exit 1 ;; esac \
+  && curl -fsSL "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-${GCLOUD_VERSION}-linux-$arch.tar.gz" -o /tmp/gcloud.tar.gz \
+  && echo "$sum  /tmp/gcloud.tar.gz" | sha256sum -c - \
+  && mkdir -p /addon/opt/gcloud && tar -xzf /tmp/gcloud.tar.gz -C /addon/opt/gcloud --strip-components=1 --no-same-owner && rm /tmp/gcloud.tar.gz
+# The app needs neither bq nor gsutil. The compiled files make each command start faster, because the app cannot write them.
+RUN cd /addon/opt/gcloud && rm -rf platform/bq platform/gsutil platform/gsutil_py2 bin/bq bin/gsutil .install/.backup \
+  && python="$(ls platform/bundledpythonunix/bin/python3 2>/dev/null || echo python3)" \
+  && "$python" -m compileall -q --invalidation-mode unchecked-hash lib/googlecloudsdk/core lib/googlecloudsdk/calliope lib/googlecloudsdk/api_lib lib/googlecloudsdk/command_lib \
+    lib/surface/compute lib/surface/storage lib/surface/iam lib/surface/projects lib/surface/secrets lib/surface/dns lib/googlecloudsdk/generated_clients/apis/compute lib/googlecloudsdk/generated_clients/apis/storage || true
+COPY terraform/gcp/versions.tf /tmp/gcp-providers/
+RUN mkdir -p /addon/opt/terraform-providers && cd /tmp/gcp-providers \
+  && TF_PLUGIN_CACHE_DIR=/addon/opt/terraform-providers terraform init -no-color
+
+FROM gcp-files-${INSTALL_GCP} AS gcp-files
+
 FROM node:24-bookworm-slim AS web
-ENV NODE_ENV=production PORT=8088 DATA_DIR=/data TF_CLI_CONFIG_FILE=/srv/packet-tracer/terraform/terraform.rc PATH=/opt/aws-bin:$PATH
+ENV NODE_ENV=production PORT=8088 DATA_DIR=/data TF_CLI_CONFIG_FILE=/srv/packet-tracer/terraform/terraform.rc PATH=/opt/aws-bin:/opt/gcloud/bin:$PATH
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates groff-base tini && rm -rf /var/lib/apt/lists/*
 COPY --from=tools /opt/aws-cli /opt/aws-cli
 RUN mkdir -p /opt/aws-bin && ln -s /opt/aws-cli/v2/current/bin/aws /opt/aws-bin/aws
@@ -37,6 +65,11 @@ COPY --from=terraform /bin/terraform /usr/local/bin/terraform
 WORKDIR /srv/packet-tracer
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
+# openssl makes the certificate of the Google Cloud gateway. On x86_64 gcloud brings its own Python.
+ARG INSTALL_GCP
+RUN if [ "$INSTALL_GCP" = 1 ]; then apt-get update \
+  && apt-get install -y --no-install-recommends openssl $([ "$(uname -m)" = x86_64 ] || echo python3) && rm -rf /var/lib/apt/lists/*; fi
+COPY --from=gcp-files /addon/ /
 COPY server ./server
 COPY public ./public
 COPY labs ./labs

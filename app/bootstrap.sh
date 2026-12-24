@@ -2,7 +2,7 @@
 # Installs Cloud Simulator on a new Ubuntu, Debian, Fedora, RHEL, Rocky Linux or AlmaLinux server.
 #
 #   curl -fsSL https://raw.githubusercontent.com/firehuge/Cloud-Training/main/app/bootstrap.sh | sudo bash
-#   curl -fsSL https://raw.githubusercontent.com/firehuge/Cloud-Training/main/app/bootstrap.sh | sudo bash -s -- --clouds aws,azure
+#   curl -fsSL https://raw.githubusercontent.com/firehuge/Cloud-Training/main/app/bootstrap.sh | sudo bash -s -- --clouds aws,azure,gcp
 #
 # It downloads the project to /opt/cloud-simulator and runs app/install.sh, which installs Docker and everything
 # else that is missing. Run it again to update: settings and saved work are kept.
@@ -22,7 +22,7 @@ Cloud Simulator: one-line install for a new Linux server
   --help             This text
 
 Every other option goes to install.sh, for example:
-  --clouds aws,azure   --password 'choose-a-password'   --domain cloudsim.corp.local
+  --clouds aws,azure,gcp   --password 'choose-a-password'   --domain cloudsim.corp.local
   --cert <file> --key <file>   --http-port none   --concurrency 4   --no-docker-sock
 EOF
 }

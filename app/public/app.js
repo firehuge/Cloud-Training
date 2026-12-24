@@ -1,19 +1,17 @@
-import { Canvas, esc, icon, layout } from './canvas.js';
-import { AZURE_KINDS, AZURE_PRESETS, azureDetails, azureForms, azureIcon, layoutAzure } from './azure.js';
+import { Canvas, esc, icon } from './canvas.js';
+import { CLOUDS, cloudOf, labName } from './clouds.js';
 import { certPage } from './cert.js';
 import { iamPage } from './iam.js';
 import { progressPage } from './progress.js';
 import { updatesWindow } from './updates.js';
-import { parseCidr, overlaps, contains, awsReserved, azureReserved, splitCidr, intToIp, nextFree } from './cidr.js';
+import { parseCidr, overlaps, contains, splitCidr, intToIp, nextFree } from './cidr.js';
 
 const $ = (id) => document.getElementById(id), store = localStorage;
 const S = { ws: store.cptWorkspace || '', project: store.cptProject || 'sandbox', view: 'build', topo: null, health: null, info: null, labs: [], lab: null, files: [], file: 'main.tf', override: '', drawer: null, results: {}, busy: 0 };
 const app = $('app');
-/** The page shows one cloud at a time. Everything that differs asks this. */
-const az = () => S.info?.cloud === 'azure';
-const sandbox = () => (az() ? 'azure-sandbox' : 'sandbox');
-const labName = (id) => id.replace(/^(azure-)?lab/, (_m, a) => (a ? 'Azure Lab ' : 'Lab '));
-const servers = () => (az() ? S.topo.vms : S.topo.instances);
+/** The page shows one cloud at a time. cloud() holds its words and functions. own is missing for AWS, which is built in here. */
+const cloud = () => CLOUDS[S.info?.cloud || 'aws'], own = () => cloud().own;
+const sandbox = () => cloud().prefix + 'sandbox', servers = () => cloud().servers(S.topo);
 
 // ---------- server ----------
 async function api(path, { method = 'GET', body, ws = S.ws || 'main' } = {}) {
@@ -89,17 +87,17 @@ $('stopBtn').onclick = guard(() => api('/stop', { method: 'POST', body: { projec
 $('tallBtn').onclick = () => { const t = $('console').classList.toggle('tall'); $('tallBtn').textContent = t ? 'Shorter' : 'Taller'; };
 
 // ---------- canvas ----------
-const canvas = new Canvas($('canvas'), (id) => (id === 'internet' ? showNote('internet') : inspect(id)), (t, opts) => (t.cloud === 'azure' ? layoutAzure(t) : layout(t, opts)));
+const canvas = new Canvas($('canvas'), (id) => (id === 'internet' ? showNote('internet') : inspect(id)), (t, opts) => CLOUDS[t.cloud || 'aws'].layout(t, opts));
 let lastDrawn = '';
 function draw() {
   const { raw, ...t } = S.topo, key = JSON.stringify(t) + $('showDefault').checked;
   if (key !== lastDrawn) {
     lastDrawn = key;
     const before = canvas.known, m = canvas.render(S.topo, { showDefault: $('showDefault').checked });
-    const born = before ? (az() ? S.topo.groups : S.topo.vpcs).filter((v) => m.pos[v.id] && !before.has(v.id)).map((v) => v.id) : [];
+    const born = before ? cloud().tops(S.topo).filter((v) => m.pos[v.id] && !before.has(v.id)).map((v) => v.id) : [];
     if (born.length && S.drawer?.kind !== 'trace') canvas.focus(['internet'], born);
     $('empty').hidden = !m.empty;
-    $('empty').innerHTML = S.topo.demo && az() ? '<b>Azure is starting</b><p>Your subscription appears here as soon as the simulator answers, usually within a minute.</p>' : `<b>Your ${az() ? 'Azure subscription' : 'AWS account'} is empty</b><p>Start Lab 1 on the left, add a ${az() ? 'resource group' : 'VPC'} from "Add resources", or run terraform apply. Whatever you build appears here.</p>`;
+    $('empty').innerHTML = S.topo.demo && own() ? `<b>${cloud().name} is starting</b><p>Your ${cloud().account} appears here as soon as the simulator answers, usually within a minute.</p>` : `<b>Your ${cloud().yours} is empty</b><p>Start Lab 1 on the left, add a ${cloud().first} from "Add resources", or run terraform apply. Whatever you build appears here.</p>`;
   }
   const from = $('traceFrom').value || 'internet';
   $('traceFrom').innerHTML = '<option value="internet">Internet</option>' + servers().map((i) => `<option value="${esc(i.id)}">${esc(i.name)}</option>`).join('');
@@ -128,46 +126,50 @@ setInterval(() => { if (!document.hidden && !S.busy && S.info) refresh(true); },
 $('refresh').onclick = () => refresh(); $('fit').onclick = () => canvas.fit(); $('showDefault').onchange = draw;
 
 function envUi() {
-  const e = S.health.engines, azure = S.health.clouds.azure, cur = az() ? azure : e[S.info.engine];
+  const e = S.health.engines, c = cloud(), cur = own() ? S.health.clouds[S.info.cloud] : e[S.info.engine];
   for (const b of $('clouds').children) b.setAttribute('aria-pressed', b.dataset.cloud === S.info.cloud);
-  $('engine').hidden = az(); $('engineName').hidden = !az(); $('engineName').textContent = `${azure.label}${azure.version ? ' ' + azure.version : ''}`;
-  $('engineBox').title = az() ? 'A free Azure simulator. Your sandbox has its own subscription in it.' : 'Two free AWS simulators. Each has its own separate account.';
+  $('engine').hidden = !!own(); $('engineName').hidden = !own(); $('engineName').textContent = own() ? `${cur.label}${cur.version ? ' ' + cur.version : ''}` : '';
+  $('engineBox').title = c.engine;
   $('engine').innerHTML = Object.entries(e).map(([k, v]) => `<option value="${k}">${esc(v.label)}${v.up ? '' : ' (offline)'}</option>`).join(''); $('engine').value = S.info.engine;
   $('engineDot').className = 'dot ' + (cur.up ? 'up' : 'down'); $('engineDot').title = cur.up ? `Running ${cur.version || ''}` : 'Not answering';
-  $('wsButton').textContent = `${S.info.name} · ${az() ? S.info.account.slice(0, 8) : S.info.account}`; $('wsButton').title = az() ? `Your sandbox. Subscription ${S.info.account}` : 'Your sandbox';
-  const missing = Object.entries(S.health.tools).filter(([, v]) => !v).map(([k]) => ({ aws: 'the AWS CLI', az: 'the Azure CLI' })[k] || 'Terraform');
+  $('wsButton').textContent = `${S.info.name} · ${c.short(S.info.account)}`; $('wsButton').title = own() ? `Your sandbox. ${c.account[0].toUpperCase()}${c.account.slice(1)} ${S.info.account}` : 'Your sandbox';
+  const missing = Object.entries(S.health.tools).filter(([, v]) => !v).map(([k]) => ({ aws: 'the AWS CLI', az: 'the Azure CLI', gcloud: 'the gcloud CLI' })[k] || 'Terraform');
   $('version').textContent = `v${S.health.version}`;
   $('banner').hidden = cur.up && !missing.length;
-  $('banner').textContent = !cur.up && az() ? 'The Azure simulator is not answering yet. Commands and labs work once it is up, usually within a minute.' : !cur.up ? `${cur.label} is not answering yet, so you are looking at a built-in demo network. You can still trace packets. Commands work once the simulator is up, usually within a minute.` : `The server cannot find ${missing.join(' or ')}.`;
+  $('banner').textContent = !cur.up && own() ? `The ${c.name} simulator is not answering yet. Commands and labs work once it is up, usually within a minute.` : !cur.up ? `${cur.label} is not answering yet, so you are looking at a built-in demo network. You can still trace packets. Commands work once the simulator is up, usually within a minute.` : `The server cannot find ${missing.join(' or ')}.`;
 }
 $('engine').onchange = guard(async () => { await switchEngine($('engine').value); });
 async function switchEngine(engine) { await saveFile(); S.info = await api('/workspace/engine', { method: 'POST', body: { engine } }); canvas.known = null; canvas.auto = true; closeDrawer(); S.results = {}; await Promise.all([refresh(), loadFiles(), loadLabs()]); }
 
-// ---------- AWS or Azure ----------
+// ---------- which cloud ----------
 /** Everything outside the canvas that has to follow the cloud. */
 function applyCloud() {
   document.body.dataset.cloud = S.info.cloud;
-  for (const b of $('views').children) b.hidden = az() && ['iam', 'logs'].includes(b.dataset.view);
-  if (az() && ['iam', 'logs'].includes(S.view)) setView('build');
-  $('cliTab').textContent = az() ? 'Azure CLI' : 'AWS CLI'; $('cmd').placeholder = az() ? 'az group list -o table' : 'aws ec2 describe-vpcs';
-  $('runAsBox').hidden = $('defaultBox').hidden = az(); setRunAs('');
-  $('traceTo').placeholder = az() ? 'http://20.0.0.4/ or an IP address' : 'http://www.shop.example/ or an IP address';
+  for (const b of $('clouds').children) b.hidden = !S.info.clouds.includes(b.dataset.cloud);
+  $('clouds').hidden = S.info.clouds.length < 2;
+  for (const b of $('views').children) b.hidden = !!own() && ['iam', 'logs'].includes(b.dataset.view);
+  if (own() && ['iam', 'logs'].includes(S.view)) setView('build');
+  $('cliTab').textContent = cloud().cli; $('cmd').placeholder = cloud().tryCmd;
+  $('runAsBox').hidden = $('defaultBox').hidden = !!own(); setRunAs('');
+  $('traceTo').placeholder = cloud().tryUrl;
   drawPalette(); if (S.view === 'cli') drawCli(); if (S.view === 'cidr') calc(); cert.setCloud(S.info.cloud);
 }
 /** Returns false, and explains how to turn it on, when this server does not simulate that cloud. */
-async function switchCloud(cloud) {
-  if (cloud === S.info.cloud) { $('cloudOff').hidden = true; return true; }
-  if (!S.info.clouds.includes(cloud)) { cloudOff(); return false; }
+async function switchCloud(to) {
+  if (to === S.info.cloud) { $('cloudOff').hidden = true; return true; }
+  if (!S.info.clouds.includes(to)) { cloudOff(to); return false; }
   if (S.busy) throw new Error('Wait for the current command to finish, or press Stop.');
   await saveFile(); await refreshing;
-  await api('/workspace/cloud', { method: 'POST', body: { cloud } });
+  await api('/workspace/cloud', { method: 'POST', body: { cloud: to } });
   S.files = []; S.lab = null; S.results = {}; $('traceTo').value = ''; $('cmd').value = ''; await boot(); return true;
 }
-function cloudOff() {
-  $('cloudOff').innerHTML = '<b>Azure is not turned on on this server.</b> To add it, run <code>./install.sh --clouds aws,azure</code> in the app folder. Your AWS work stays as it is. <span class="row"><button data-cert>Practice for AZ-900 and AZ-104 now</button><button class="ghost" data-x>Close</button></span>';
-  $('cloudOff').hidden = false;
+/** Cert Prep has exercises for every cloud, also for the ones this server does not simulate. */
+function cloudOff(to) {
+  const c = CLOUDS[to];
+  $('cloudOff').innerHTML = `<b>${c.name} is not installed on this server.</b> Open Updates at the top of the page to add it. Your other work stays as it is. <span class="row"><button data-add>Open Updates</button><button data-cert>Practice for ${c.exams} now</button><button class="ghost" data-x>Close</button></span>`;
+  $('cloudOff').hidden = false; $('cloudOff').querySelector('[data-add]').onclick = () => $('updatesButton').click();
   $('cloudOff').querySelector('[data-x]').onclick = () => { $('cloudOff').hidden = true; };
-  $('cloudOff').querySelector('[data-cert]').onclick = () => { $('cloudOff').hidden = true; cert.setCloud('azure'); setView('cert'); };
+  $('cloudOff').querySelector('[data-cert]').onclick = () => { $('cloudOff').hidden = true; cert.setCloud(to); setView('cert'); };
 }
 for (const b of $('clouds').children) b.onclick = guard(() => S.info && switchCloud(b.dataset.cloud));
 
@@ -195,12 +197,12 @@ function openDrawer(html, d) { S.drawer = d; drawer.innerHTML = html; drawer.hid
 function closeDrawer() { if (S.drawer?.kind === 'trace') { canvas.clearTrace(); canvas.fit(); } S.drawer = null; drawer.hidden = true; canvas.select(null); }
 const head = (title, sub) => `<div class="head"><div><h2>${esc(title)}</h2><span class="dim">${esc(sub)}</span></div><button class="close" aria-label="Close">×</button></div>`;
 const facts = (o) => `<dl class="facts">${Object.entries(o).filter(([, v]) => v !== null && v !== undefined && v !== '').map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
-const showNote = (k) => openDrawer(head(...[NOTES[k][0], '']) + `<p>${esc(az() ? 'Everyone outside your subscription. Traffic from here needs a public IP address, and a network security group that allows it.' : NOTES[k][1])}</p>`, { kind: 'note' });
+const showNote = (k) => openDrawer(head(...[NOTES[k][0], '']) + `<p>${esc(own()?.internet || NOTES[k][1])}</p>`, { kind: 'note' });
 const ruleRow = (r) => [r.proto === '-1' ? 'All' : r.proto.toUpperCase(), r.proto === '-1' || r.from == null || r.from === -1 ? 'All' : r.from === r.to ? r.from : `${r.from}-${r.to}`];
 
 function inspect(id, scroll = true) {
   const t = S.topo, raw = t.raw[id]; if (!raw) return;
-  if (az()) return inspectAzure(id, raw, scroll);
+  if (own()) return inspectOwn(id, raw, scroll);
   const k = kindOf(id), all = [...t.vpcs, ...t.subnets, ...t.igws, ...t.nats, ...t.rts, ...t.sgs, ...t.instances, ...t.tgws, ...t.buckets, ...t.roles, ...t.users, ...t.policies, ...t.lambdas, ...t.logGroups, ...t.albs, ...t.zones, ...t.endpoints, ...t.peerings, ...t.dbs, ...t.tables, ...t.queues, ...t.topics, ...t.certs, ...t.wafs], x = all.find((q) => q.id === id) || {};
   const nm = (i) => { const q = all.find((z) => z.id === i); return q?.name || i; };
   let body = '', buttons = [];
@@ -249,10 +251,10 @@ function inspect(id, scroll = true) {
   });
 }
 
-function inspectAzure(id, raw, scroll) {
+function inspectOwn(id, raw, scroll) {
   const t = S.topo, x = Object.values(t).filter(Array.isArray).flat().find((q) => q?.id === id); if (!x) return;
-  const [kind, note] = AZURE_KINDS[x.kind] || [x.kind, ''], { body, buttons } = azureDetails(t, x, facts);
-  openDrawer(head(x.name, kind) + `<p class="dim">${esc(note)}</p>${body}<div class="row">${buttons.map(([, l], i) => `<button data-b="${i}">${esc(l)}</button>`).join('')}<button class="danger ghost" data-del>Delete</button></div><details><summary>JSON from the Azure API</summary><pre class="json">${esc(JSON.stringify(raw, null, 2))}</pre></details>`, { kind: 'inspect', id });
+  const [kind, note] = own().kinds[x.kind] || [x.kind, ''], { body, buttons, keep } = own().details(t, x, facts);
+  openDrawer(head(x.name, kind) + `<p class="dim">${esc(note)}</p>${body}<div class="row">${buttons.map(([, l], i) => `<button data-b="${i}">${esc(l)}</button>`).join('')}${keep ? '' : '<button class="danger ghost" data-del>Delete</button>'}</div><details><summary>JSON from the ${own().api} API</summary><pre class="json">${esc(JSON.stringify(raw, null, 2))}</pre></details>`, { kind: 'inspect', id });
   canvas.select(id); if (scroll) drawer.scrollTop = 0;
   const act = async (verb) => { if (S.busy) return toast('Wait for the current command to finish.'); await streamCall('/act', { id, verb }); await refresh(); };
   for (const b of drawer.querySelectorAll('[data-b]')) b.onclick = guard(async () => {
@@ -263,7 +265,7 @@ function inspectAzure(id, raw, scroll) {
     if (verb === 'cmd') { $('cmd').value = value; $('cmd').focus(); return; }
     return act(verb);
   });
-  drawer.querySelector('[data-del]').onclick = guard(async () => { if (await confirmBox(`Delete ${x.name}?`, x.kind === 'group' ? 'Everything in this resource group is deleted with it. If Terraform created it, use terraform destroy instead so your state stays correct.' : 'If Terraform created it, use terraform destroy instead so your state stays correct.', 'Delete')) await act('delete'); });
+  const del = drawer.querySelector('[data-del]'); if (del) del.onclick = guard(async () => { if (await confirmBox(`Delete ${x.name}?`, (own().warn[x.kind] ? own().warn[x.kind] + ' ' : '') + 'If Terraform created it, use terraform destroy instead so your state stays correct.', 'Delete')) await act('delete'); });
 }
 
 // ---------- packet trace ----------
@@ -290,8 +292,8 @@ const send = guard(async ({ to, from, at }) => {
   const im = drawer.querySelector('[data-iam]'); if (im) im.onclick = () => openIam(r.hops.find((h) => h.iam).iam);
   const fl = drawer.querySelector('[data-flow]'); if (fl) fl.onclick = () => { S.group = '/packet-tracer/vpc-flow-logs'; setView('logs'); };
   const fx = drawer.querySelector('[data-fix]'); if (fx) fx.onclick = () => { $('cmd').value = r.hops.at(-1).fix; $('cmd').focus(); };
-  const ids = r.hops.map((h) => h.id), all = az() ? [] : [...S.topo.subnets, ...S.topo.instances, ...S.topo.albs, ...S.topo.igws, ...S.topo.dbs, ...S.topo.endpoints];
-  if (az()) canvas.focus(ids, S.topo.groups.filter((g) => ids.some((i) => i?.startsWith(g.id + '/'))).map((g) => g.id));
+  const ids = r.hops.map((h) => h.id), all = own() ? [] : [...S.topo.subnets, ...S.topo.instances, ...S.topo.albs, ...S.topo.igws, ...S.topo.dbs, ...S.topo.endpoints];
+  if (own()) canvas.focus(ids, own().around(S.topo, ids));
   else canvas.focus(ids, [...new Set(all.filter((x) => ids.includes(x.id)).map((x) => x.vpc))]);
   const li = drawer.querySelectorAll('.hops li');
   await canvas.animate(r.hops, (i) => { if (li[i]) li[i].hidden = false; });
@@ -326,11 +328,11 @@ const FORMS = {
   upload: { title: 'Upload to S3', g: 'Storage and DNS', f: [['bucket', 'Bucket', 'select', () => S.topo.buckets.map((b) => [b.id, b.name])], ['file', 'File name', 'text', 'notes.txt'], ['text', 'Contents', 'area', 'My first file in S3.']] },
   dns: { title: 'DNS record', g: 'Storage and DNS', f: [['host', 'Name', 'text', 'www.shop.example'], ['target', 'Points to', 'select', () => [...S.topo.albs.map((a) => [a.id, a.name]), ...S.topo.instances.filter((i) => i.publicIp).map((i) => [i.id, `${i.name} (${i.publicIp})`])]]] },
 };
-const AZURE_FORMS = azureForms(() => S.topo), forms = () => (az() ? AZURE_FORMS : FORMS);
+const FORMS_OF = Object.fromEntries(Object.entries(CLOUDS).map(([k, c]) => [k, c.own ? c.own.forms(() => S.topo) : FORMS])), forms = () => FORMS_OF[S.info?.cloud || 'aws'];
 const ICON = { sgrule: 'sg', peering: 'pcx', endpoint: 'vpce', https: 'acm' };
 function drawPalette() {
   const groups = Map.groupBy(Object.entries(forms()), ([, f]) => f.g);
-  $('palette').innerHTML = '<p class="dim" style="margin-top:0">Click one, or drag it onto ' + (az() ? 'a resource group or virtual network. The console shows the Azure CLI' : 'a VPC or subnet. The console shows the AWS CLI') + ' commands it runs.</p>' + [...groups].map(([g, list]) => `<h3>${g}</h3><div class="pal">${list.map(([k, f]) => `<button draggable="true" data-new="${k}"><svg viewBox="0 0 24 24">${icon(az() ? azureIcon(k) : ICON[k] || k, 0, 0, 24)}</svg>${f.title}</button>`).join('')}</div>`).join('');
+  $('palette').innerHTML = '<p class="dim" style="margin-top:0">Click one, or drag it onto ' + cloud().drop + '. The console shows the ' + cloud().cli + ' commands it runs.</p>' + [...groups].map(([g, list]) => `<h3>${g}</h3><div class="pal">${list.map(([k, f]) => `<button draggable="true" data-new="${k}"><svg viewBox="0 0 24 24">${icon(own() ? own().icon(k) : ICON[k] || k, 0, 0, 24)}</svg>${f.title}</button>`).join('')}</div>`).join('');
   for (const b of $('palette').querySelectorAll('[data-new]')) { b.onclick = () => createForm(b.dataset.new, {}); b.ondragstart = (e) => { e.dataTransfer.setData('text/x-cpt', b.dataset.new); e.dataTransfer.effectAllowed = 'copy'; }; }
 }
 const pane = $('canvasPane');
@@ -338,10 +340,7 @@ pane.ondragover = (e) => { if (e.dataTransfer.types.includes('text/x-cpt')) e.pr
 pane.ondrop = (e) => {
   const type = e.dataTransfer.getData('text/x-cpt'); if (!forms()[type]) return; e.preventDefault();
   const ids = document.elementsFromPoint(e.clientX, e.clientY).map((n) => n.closest?.('.node')?.dataset.id).filter(Boolean), subnet = ids.find((i) => i.startsWith('subnet-')), p = {};
-  if (az()) {
-    const at = (list) => S.topo[list].find((x) => ids.includes(x.id))?.id, vnet = at('vnets') || S.topo.subnets.find((s) => ids.includes(s.id))?.vnet;
-    return createForm(type, { group: at('groups'), vnet, nsg: at('nsgs') || (type === 'rule' ? S.topo.subnets.find((s) => ids.includes(s.id))?.nsg : undefined), storage: at('storage') });
-  }
+  if (own()) return createForm(type, own().drop(S.topo, ids, type));
   if (subnet) p.subnet = subnet;
   p.vpc = ids.find((i) => i.startsWith('vpc-')) || S.topo.subnets.find((s) => s.id === subnet)?.vpc; p.sg = ids.find((i) => i.startsWith('sg-')); p.rt = ids.find((i) => i.startsWith('rtb-'));
   createForm(type, p);
@@ -350,10 +349,11 @@ const dlg = $('dialog');
 function createForm(type, preset) {
   const f = forms()[type]; if (!S.topo) return;
   if (f.needs && !S.health.engines[S.info.engine][f.needs]) return offerMoto(`${{ alb: 'Load balancers', rds: 'RDS databases', waf: 'Web firewalls' }[f.needs]} are not part of the free LocalStack.`);
-  const own = az() ? null : S.topo.vpcs.find((v) => !v.isDefault)?.id;
-  if (!az() && !preset.vpc) preset.vpc = own;
-  if (az()) { if (type === 'subnet' && !preset.vnet) preset.vnet = S.topo.vnets[0]?.id; } else if (!preset.sg) preset.sg = S.topo.sgs.find((g) => g.name !== 'default' && (!preset.subnet || g.vpc === S.topo.subnets.find((s) => s.id === preset.subnet)?.vpc))?.id;
-  if (!az() && !preset.subnet) preset.subnet = S.topo.subnets.find((s) => s.vpc === preset.vpc)?.id;
+  if (!own()) {
+    preset.vpc ||= S.topo.vpcs.find((v) => !v.isDefault)?.id;
+    preset.sg ||= S.topo.sgs.find((g) => g.name !== 'default' && (!preset.subnet || g.vpc === S.topo.subnets.find((s) => s.id === preset.subnet)?.vpc))?.id;
+    preset.subnet ||= S.topo.subnets.find((s) => s.vpc === preset.vpc)?.id;
+  }
   const fields = f.f.map(([k, label, kind, def]) => {
     const v = preset[k] ?? (typeof def === 'function' && kind === 'text' ? def() : def);
     if (kind === 'check') return `<label class="field check"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}><span>${label}</span></label>`;
@@ -364,20 +364,11 @@ function createForm(type, preset) {
   dlg.innerHTML = `<form method="dialog"><h2>Add ${f.title}</h2>${fields}<p id="formNote" class="warn"></p><div class="actions"><button type="button" class="ghost" data-x>Cancel</button><button class="primary">Create</button></div></form>`;
   const form = dlg.querySelector('form');
   const values = () => Object.fromEntries(f.f.map(([k, , kind]) => { const el = form.elements[k]; return [k, kind === 'check' ? el.checked : kind === 'multi' ? [...el.selectedOptions].map((o) => o.value) : el.value.trim?.() ?? el.value]; }));
-  const note = () => { const v = values(), n = dlg.querySelector('#formNote'); n.textContent = ''; if (az()) return azureNote(type, v, n, form); if (type === 'vpc') { const hit = S.topo.vpcs.find((q) => overlaps(q.cidr, v.cidr)); if (hit) n.textContent = `This overlaps with ${hit.name || hit.id} (${hit.cidr}). AWS allows it, but you could never connect the two with peering or a transit gateway.`; } if (type === 'subnet' && !v.cidr) { const q = S.topo.vpcs.find((z) => z.id === v.vpc); if (q) { const free = nextFree(q.cidr, S.topo.subnets.filter((s) => s.vpc === q.id).map((s) => s.cidr), Math.max(24, parseCidr(q.cidr).prefix)); n.textContent = free ? `Next free range: ${free}` : 'This VPC has no free /24 left.'; } } };
+  const note = () => { const v = values(), n = dlg.querySelector('#formNote'); n.textContent = ''; if (own()) return own().note(type, v, n, form, S.topo); if (type === 'vpc') { const hit = S.topo.vpcs.find((q) => overlaps(q.cidr, v.cidr)); if (hit) n.textContent = `This overlaps with ${hit.name || hit.id} (${hit.cidr}). AWS allows it, but you could never connect the two with peering or a transit gateway.`; } if (type === 'subnet' && !v.cidr) { const q = S.topo.vpcs.find((z) => z.id === v.vpc); if (q) { const free = nextFree(q.cidr, S.topo.subnets.filter((s) => s.vpc === q.id).map((s) => s.cidr), Math.max(24, parseCidr(q.cidr).prefix)); n.textContent = free ? `Next free range: ${free}` : 'This VPC has no free /24 left.'; } } };
   form.oninput = note; note();
   dlg.querySelector('[data-x]').onclick = () => dlg.close();
   form.onsubmit = () => create(type, values());
   dlg.showModal();
-}
-/** Fills in the next free range for a subnet, and warns about networks that could never be joined. */
-function azureNote(type, v, n, form) {
-  if (type === 'vnet') { const hit = S.topo.vnets.find((q) => q.cidrs.some((c) => overlaps(c, v.cidr))); if (hit) n.textContent = `This overlaps with ${hit.name} (${hit.cidrs.join(', ')}). Azure allows it, but you could never peer the two.`; }
-  if (type === 'subnet') {
-    const net = S.topo.vnets.find((q) => q.id === v.vnet), taken = S.topo.subnets.filter((s) => s.vnet === v.vnet).map((s) => s.cidr); if (!net) return;
-    if (form.dataset.vnet !== net.id) { form.dataset.vnet = net.id; v.cidr = form.elements.cidr.value = nextFree(net.cidrs[0], taken, Math.max(24, parseCidr(net.cidrs[0]).prefix)) || ''; }
-    n.textContent = taken.some((c) => overlaps(c, v.cidr)) ? 'This range overlaps with another subnet in the network.' : parseCidr(v.cidr) && !net.cidrs.some((c) => contains(c, v.cidr)) ? `This range is outside ${net.name} (${net.cidrs.join(', ')}).` : '';
-  }
 }
 async function create(type, params) {
   if (S.busy) return toast('Wait for the current command to finish.');
@@ -430,11 +421,11 @@ const done = (l, s) => S.info.progress[`${l.id}.${s.id}`];
 function drawLabs() {
   const el = $('labs'), l = S.labs.find((x) => x.id === S.lab);
   if (!l) {
-    el.innerHTML = S.labs.map((x, i) => { const n = x.steps.filter((s) => done(x, s)).length; return `<button class="lab" data-lab="${x.id}"><b>${i + 1}. ${esc(x.title)}</b><small>${x.minutes} min, ${esc(x.tools)}</small><div class="bar"><i style="width:${(100 * n) / x.steps.length}%"></i></div></button>`; }).join('') + `<button class="lab" data-lab="${sandbox()}"><b>${az() ? 'Azure Sandbox' : 'Sandbox'}</b><small>Free build with your own Terraform</small></button>`;
+    el.innerHTML = S.labs.map((x, i) => { const n = x.steps.filter((s) => done(x, s)).length; return `<button class="lab" data-lab="${x.id}"><b>${i + 1}. ${esc(x.title)}</b><small>${x.minutes} min, ${esc(x.tools)}</small><div class="bar"><i style="width:${(100 * n) / x.steps.length}%"></i></div></button>`; }).join('') + `<button class="lab" data-lab="${sandbox()}"><b>${labName(sandbox()).replace('sandbox', 'Sandbox')}</b><small>Free build with your own Terraform</small></button>`;
     for (const b of el.querySelectorAll('[data-lab]')) b.onclick = guard(async () => { const id = b.dataset.lab; await setProject(id); if (id === sandbox()) return setView('terraform'); S.lab = id; drawLabs(); el.scrollTop = 0; setView('terraform'); });
     return;
   }
-  const wrong = !az() && l.engine && l.engine !== S.info.engine, res = S.results[l.id] || {}, all = l.steps.every((s) => done(l, s));
+  const wrong = !own() && l.engine && l.engine !== S.info.engine, res = S.results[l.id] || {}, all = l.steps.every((s) => done(l, s));
   el.innerHTML = `<button class="ghost" data-back>All labs</button><h2 style="font-size:16px;margin:10px 0 4px">${labName(l.id)}. ${esc(l.title)}</h2><p class="dim" style="margin:0 0 8px">${esc(l.why)}</p>${wrong ? `<p class="warn">${l.engine === 'moto' ? 'This lab uses load balancers or RDS, which the free LocalStack does not have.' : 'In this lab the Lambda code really runs. LocalStack does that and Moto does not.'}</p><button class="primary" data-moto>Switch to ${l.engine === 'moto' ? 'Moto' : 'LocalStack'}</button>` : ''}${l.steps.map((s, i) => `<div class="step ${done(l, s) ? 'done' : ''}" data-n="${i + 1}"><b>${esc(s.title)}</b><p>${esc(s.text)}</p>${(s.tf || []).map((c) => `<button class="cmd" data-tf="${esc(c)}">terraform ${esc(c)}</button>`).join('')}${(s.cmds || []).map((c) => `<button class="cmd" data-cmd="${esc(c)}" data-as="${esc(s.as || '')}">${esc(c)}</button>`).join('')}${s.as ? `<small class="dim">Runs as ${esc(s.as.split(':')[1])}.</small>` : ''}${s.url ? `<button class="cmd url" data-url="${esc(s.url)}" data-from="${esc(s.from || '')}">${esc(s.url)}</button>${s.from ? `<small class="dim">Sent from ${esc(s.from)}.</small>` : ''}` : ''}${s.iam ? '<button class="cmd plain" data-iam="' + i + '">Open in the IAM tab</button>' : ''}${s.hint ? `<details style="margin-top:6px"><summary>Hint</summary><pre class="hint">${esc(s.hint)}</pre></details>` : ''}${res[s.id] ? `<div class="res">${esc(res[s.id].detail)}</div>` : ''}</div>`).join('')}<div class="row"><button class="primary" data-check>Check my work</button><button class="ghost" data-restore>Restore files</button></div>${all ? `<p class="good"><b>Lab complete.</b></p><p>${esc(l.review)}</p>` : ''}`;
   el.querySelector('[data-back]').onclick = () => { S.lab = null; drawLabs(); };
   const m = el.querySelector('[data-moto]'); if (m) m.onclick = guard(() => switchEngine(l.engine));
@@ -449,7 +440,7 @@ function drawLabs() {
 for (const b of document.querySelectorAll('[data-side]')) b.onclick = () => side(b.dataset.side);
 function side(k) { for (const b of document.querySelectorAll('[data-side]')) b.setAttribute('aria-selected', b.dataset.side === k); $('labs').hidden = k !== 'labs'; $('palette').hidden = k !== 'palette'; }
 
-// ---------- AWS CLI page ----------
+// ---------- command line page ----------
 const PRESETS = [
   ['Who am I', [['aws sts get-caller-identity', 'The first command to run when something is denied.']]],
   ['Network', [['aws ec2 describe-vpcs --query "Vpcs[].[VpcId,CidrBlock,IsDefault]" --output table', 'List the networks in this region.'], ['aws ec2 describe-subnets --query "Subnets[].[SubnetId,VpcId,CidrBlock,AvailabilityZone]" --output table', 'Which subnet is where.'], ['aws ec2 describe-route-tables --query "RouteTables[].Routes[]" --output table', 'Find the route to the internet, or the missing one.'], ['aws ec2 describe-security-groups --query "SecurityGroups[].[GroupId,GroupName]" --output table', 'Get the group ID you need for the next command.']]],
@@ -463,7 +454,7 @@ const PRESETS = [
   ['Load balancers (Moto)', [['aws elbv2 describe-load-balancers --query "LoadBalancers[].[LoadBalancerName,DNSName,State.Code]" --output table', 'List load balancers.'], ['aws route53 list-hosted-zones --query "HostedZones[].[Name,Id]" --output table', 'List DNS zones.']]],
 ];
 function drawCli() {
-  $('cliView').innerHTML = `<h2>${az() ? 'Azure' : 'AWS'} CLI</h2><p class="dim">These are real ${az() ? 'Azure' : 'AWS'} CLI commands, sent to your simulated ${az() ? 'subscription. You are signed in already' : 'account'}. Click one to put it in the console, read it, then press Enter. Add <code>${az() ? '--help' : 'help'}</code> after a command to see every option it takes.</p><div class="presets">${(az() ? AZURE_PRESETS : PRESETS).map(([t, l]) => `<section><h3>${t}</h3>${l.map(([c, w]) => `<p>${esc(w)}</p><button class="cmd" data-cmd="${esc(c.replaceAll('{{account}}', S.info.account))}">${esc(c.replaceAll('{{account}}', S.info.account))}</button>`).join('')}</section>`).join('')}</div>`;
+  $('cliView').innerHTML = `<h2>${cloud().cli}</h2><p class="dim">These are real ${cloud().cli} commands, sent to your simulated ${cloud().account}${own() ? '. You are signed in already' : ''}. Click one to put it in the console, read it, then press Enter. Add <code>${cloud().help}</code> after a command to see every option it takes.</p><div class="presets">${(own()?.presets || PRESETS).map(([t, l]) => `<section><h3>${t}</h3>${l.map(([c, w]) => `<p>${esc(w)}</p><button class="cmd" data-cmd="${esc(c.replaceAll('{{account}}', S.info.account))}">${esc(c.replaceAll('{{account}}', S.info.account))}</button>`).join('')}</section>`).join('')}</div>`;
   for (const b of $('cliView').querySelectorAll('[data-cmd]')) b.onclick = () => { $('cmd').value = b.dataset.cmd; $('cmd').focus(); };
 }
 
@@ -481,21 +472,22 @@ const loadLogs = guard(async () => {
 });
 
 // ---------- subnet calculator ----------
-$('cidrView').innerHTML = `<h2>Subnet calculator</h2><div class="calc"><section><label class="field"><span>Network range</span><input id="cIn" type="text" value="10.0.0.0/16" autocomplete="off"></label><div id="cOut"></div></section><section><label class="field"><span>Split into subnets of size</span><select id="cSplit">${Array.from({ length: 13 }, (_, i) => `<option value="${16 + i}" ${i === 8 ? 'selected' : ''}>/${16 + i} (${(2 ** (16 - i) - 5).toLocaleString('en-US')} usable addresses)</option>`).join('')}</select></label><div id="cSub"></div></section><section><label class="field"><span>Networks you plan to connect, separated by commas</span><input id="cList" type="text" value="10.1.0.0/16, 10.2.0.0/16, 10.1.128.0/20" autocomplete="off"></label><div id="cHit"></div></section></div>`;
+$('cidrView').innerHTML = `<h2>Subnet calculator</h2><div class="calc"><section><label class="field"><span>Network range</span><input id="cIn" type="text" value="10.0.0.0/16" autocomplete="off"></label><div id="cOut"></div></section><section><label class="field"><span>Split into subnets of size</span><select id="cSplit">${Array.from({ length: 13 }, (_, i) => `<option value="${16 + i}" ${i === 8 ? 'selected' : ''}>/${16 + i}</option>`).join('')}</select></label><div id="cSub"></div></section><section><label class="field"><span>Networks you plan to connect, separated by commas</span><input id="cList" type="text" value="10.1.0.0/16, 10.2.0.0/16, 10.1.128.0/20" autocomplete="off"></label><div id="cHit"></div></section></div>`;
 function calc() {
-  const cloud = az() ? 'Azure' : 'AWS', small = az() ? 29 : 28, large = az() ? 2 : 16;
+  const c1 = cloud(), kept = c1.reserved('10.0.0.0/24').length, usable = (size) => Math.max(0, size - kept).toLocaleString('en-US');
+  for (const o of $('cSplit').options) o.textContent = `/${o.value} (${usable(2 ** (32 - o.value))} usable addresses)`;
   const v = $('cIn').value, c = parseCidr(v), pub = c && !['10.0.0.0/8', '172.16.0.0/12', '192.168.0.0/16'].some((p) => contains(p, v));
-  $('cOut').innerHTML = !c ? '<p class="bad">Enter a range such as 10.0.0.0/16.</p>' : facts({ Network: c.cidr, First: intToIp(c.base), Last: intToIp(c.last), Mask: intToIp(2 ** 32 - c.size), Addresses: c.size.toLocaleString('en-US'), [`Usable on ${cloud}`]: c.prefix > small ? `too small for ${cloud}` : (c.size - 5).toLocaleString('en-US') + ' as one subnet' }) + (!c.aligned ? `<p class="warn">${esc(v)} is an address inside ${c.cidr}. ${cloud} wants the network address.</p>` : '') + (c.prefix < large || c.prefix > small ? `<p class="warn">${az() ? 'Azure virtual networks and subnets go from /2 to /29.' : 'AWS VPCs and subnets go from /16 to /28.'}</p>` : '') + (pub ? '<p class="warn">This is not a private range. Use 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16.</p>' : '') + (c.size >= 8 ? `<h3>${cloud} keeps five addresses in every subnet</h3><table class="rules">${(az() ? azureReserved : awsReserved)(v).map((r) => `<tr><td class="mono">${r.ip}</td><td>${r.why}</td></tr>`).join('')}</table>` : '');
+  $('cOut').innerHTML = !c ? '<p class="bad">Enter a range such as 10.0.0.0/16.</p>' : facts({ Network: c.cidr, First: intToIp(c.base), Last: intToIp(c.last), Mask: intToIp(2 ** 32 - c.size), Addresses: c.size.toLocaleString('en-US'), [`Usable on ${c1.name}`]: c.prefix > c1.small ? `too small for ${c1.name}` : usable(c.size) + ' as one subnet' }) + (!c.aligned ? `<p class="warn">${esc(v)} is an address inside ${c.cidr}. ${c1.name} wants the network address.</p>` : '') + (c.prefix < c1.large || c.prefix > c1.small ? `<p class="warn">${c1.sizes}</p>` : '') + (pub ? '<p class="warn">This is not a private range. Use 10.0.0.0/8, 172.16.0.0/12 or 192.168.0.0/16.</p>' : '') + (c.size >= 8 ? `<h3>${c1.name} keeps ${c1.keeps} addresses in every subnet</h3><table class="rules">${c1.reserved(v).map((r) => `<tr><td class="mono">${r.ip}</td><td>${r.why}</td></tr>`).join('')}</table>` : '');
   const n = +$('cSplit').value, list = c ? splitCidr(v, n) : [];
   $('cSub').innerHTML = list.length ? `<p>${(2 ** (n - c.prefix)).toLocaleString('en-US')} subnets fit${2 ** (n - c.prefix) > list.length ? `, showing the first ${list.length}` : ''}.</p><div class="chips">${list.map((x) => `<span>${x}</span>`).join('')}</div>` : `<p class="dim">A /${n} does not fit in this range.</p>`;
-  const names = $('cList').value.split(/[,\s]+/).filter(Boolean).map((x) => [x, 'your list']), live = az() ? (S.topo?.vnets || []).flatMap((x) => x.cidrs.map((r) => [r, x.name])) : (S.topo?.vpcs || []).filter((x) => !x.isDefault).map((x) => [x.cidr, x.name || x.id]), bad = names.filter(([x]) => !parseCidr(x)), nets = [...names, ...live].filter(([x]) => parseCidr(x)), hits = [];
+  const names = $('cList').value.split(/[,\s]+/).filter(Boolean).map((x) => [x, 'your list']), live = S.topo ? c1.nets(S.topo) : [], bad = names.filter(([x]) => !parseCidr(x)), nets = [...names, ...live].filter(([x]) => parseCidr(x)), hits = [];
   nets.forEach((a, i) => nets.slice(i + 1).forEach((b) => { if (overlaps(a[0], b[0])) hits.push([a, b]); }));
-  $('cHit').innerHTML = (bad.length ? `<p class="bad">Not a range: ${esc(bad.map((x) => x[0]).join(', '))}</p>` : '') + (hits.length ? `<p class="bad">${hits.length} conflict${hits.length > 1 ? 's' : ''}. ${az() ? 'Peering' : 'A transit gateway or peering'} cannot route between these:</p><table class="rules">${hits.map(([a, b]) => `<tr><td>${esc(a[0])}<br><span class="dim">${esc(a[1])}</span></td><td>${esc(b[0])}<br><span class="dim">${esc(b[1])}</span></td></tr>`).join('')}</table>` : '<p class="good">No overlaps. These networks can be connected.</p>') + `<p class="dim">${live.length ? `Also checked against the ${live.length} ${az() ? 'virtual network' : 'VPC'}${live.length > 1 ? 's' : ''} in your ${az() ? 'subscription' : 'account'}.` : `${az() ? 'Virtual networks' : 'VPCs'} you build are checked here too.`}</p>`;
+  $('cHit').innerHTML = (bad.length ? `<p class="bad">Not a range: ${esc(bad.map((x) => x[0]).join(', '))}</p>` : '') + (hits.length ? `<p class="bad">${hits.length} conflict${hits.length > 1 ? 's' : ''}. ${c1.join} cannot route between these:</p><table class="rules">${hits.map(([a, b]) => `<tr><td>${esc(a[0])}<br><span class="dim">${esc(a[1])}</span></td><td>${esc(b[0])}<br><span class="dim">${esc(b[1])}</span></td></tr>`).join('')}</table>` : '<p class="good">No overlaps. These networks can be connected.</p>') + `<p class="dim">${live.length ? `Also checked against the ${live.length} ${c1.net}${live.length > 1 ? 's' : ''} in your ${c1.account}.` : `${c1.net[0].toUpperCase()}${c1.net.slice(1)}s you build are checked here too.`}</p>`;
 }
 for (const i of ['cIn', 'cSplit', 'cList']) $(i).oninput = calc;
 
 // ---------- cert prep, IAM and progress ----------
-const openLab = guard(async (id) => { if (!(await switchCloud(id.startsWith('azure-') ? 'azure' : 'aws'))) return; await setProject(id); S.lab = id; side('labs'); drawLabs(); $('labs').scrollTop = 0; setView('terraform'); });
+const openLab = guard(async (id) => { if (!(await switchCloud(cloudOf(id)))) return; await setProject(id); S.lab = id; side('labs'); drawLabs(); $('labs').scrollTop = 0; setView('terraform'); });
 const tools = { api, guard, confirmBox, toast, openLab };
 const cert = certPage($('certView'), tools);
 const iam = iamPage($('iamView'), { ...tools, project: () => S.project, runAs: (id) => { setRunAs(id); $('cmd').focus(); } });
@@ -561,7 +553,7 @@ function pinDialog() {
   f.querySelector('input').focus();
 }
 function workspaceDialog(first) {
-  const f = form(`<h2>${first ? 'Welcome to Cloud Simulator' : 'Your sandbox'}</h2><p>${first ? 'Build cloud networks with real Terraform and command line tools, then send packets through them. Nothing here touches a real cloud or costs money.' : `Simulated ${az() ? 'subscription' : 'account'} ${esc(S.info.account)}. Each sandbox has its own account, files and lab progress.`}</p>${first ? '' : `<div class="pinrow"><span>PIN: <b>${S.info.pin ? 'on' : 'off'}</b></span><button type="button" class="ghost" data-pin>${S.info.pin ? 'Change or remove' : 'Set a PIN'}</button>${S.info.pin ? '<button type="button" class="ghost" data-lock>Lock now</button>' : ''}</div>`}<label class="field"><span>Sandbox name. Use your own name, so nobody shares your account.</span><input type="text" name="n" pattern="[a-z0-9][a-z0-9\\-]{0,23}" title="1-24 lowercase letters, numbers and dashes" required value="${esc(S.ws || '')}" placeholder="for example trainee1" autocomplete="off"></label>${PIN_FIELD('PIN (optional). 4 to 8 digits, to keep others out of a new sandbox or to open one that has a PIN.')}<p class="warn" data-note role="alert"></p><div class="actions">${first ? '' : `<button type="button" class="ghost danger" data-reset>Reset ${az() ? 'subscription' : 'account'}</button><span class="grow"></span><button type="button" class="ghost" data-x>Cancel</button>`}<button class="primary">${first ? 'Start' : 'Open'}</button></div>`, ({ n, pin }) => {
+  const f = form(`<h2>${first ? 'Welcome to Cloud Simulator' : 'Your sandbox'}</h2><p>${first ? 'Build cloud networks with real Terraform and command line tools, then send packets through them. Nothing here touches a real cloud or costs money.' : `Simulated ${cloud().account} ${esc(S.info.account)}. Each sandbox has its own account, files and lab progress.`}</p>${first ? '' : `<div class="pinrow"><span>PIN: <b>${S.info.pin ? 'on' : 'off'}</b></span><button type="button" class="ghost" data-pin>${S.info.pin ? 'Change or remove' : 'Set a PIN'}</button>${S.info.pin ? '<button type="button" class="ghost" data-lock>Lock now</button>' : ''}</div>`}<label class="field"><span>Sandbox name. Use your own name, so nobody shares your account.</span><input type="text" name="n" pattern="[a-z0-9][a-z0-9\\-]{0,23}" title="1-24 lowercase letters, numbers and dashes" required value="${esc(S.ws || '')}" placeholder="for example trainee1" autocomplete="off"></label>${PIN_FIELD('PIN (optional). 4 to 8 digits, to keep others out of a new sandbox or to open one that has a PIN.')}<p class="warn" data-note role="alert"></p><div class="actions">${first ? '' : `<button type="button" class="ghost danger" data-reset>Reset ${cloud().account}</button><span class="grow"></span><button type="button" class="ghost" data-x>Cancel</button>`}<button class="primary">${first ? 'Start' : 'Open'}</button></div>`, ({ n, pin }) => {
     if (!first && n === S.ws && !pin) { dlg.close(); return; }
     return openWorkspace(n, !first && n === S.ws ? '' : pin);
   });
@@ -569,14 +561,14 @@ function workspaceDialog(first) {
   const on = (sel, fn) => { const b = f.querySelector(sel); if (b) b.onclick = guard(fn); };
   on('[data-pin]', pinDialog);
   on('[data-lock]', async () => { await saveFile(); await api('/workspace/lock', { method: 'POST' }); location.reload(); });
-  const r = dlg.querySelector('[data-reset]'); if (r) r.onclick = guard(async () => { dlg.close(); if (!(await confirmBox(`Start over with an empty ${az() ? 'subscription' : 'account'}?`, `Everything you built in ${az() ? 'Azure' : S.health.engines[S.info.engine].label}, your files and your lab progress there are removed. Exam answers stay.`, 'Reset'))) return; S.files = []; await api('/workspace/reset', { method: 'POST' }); S.lab = null; S.results = {}; closeDrawer(); await boot(); });
+  const r = dlg.querySelector('[data-reset]'); if (r) r.onclick = guard(async () => { dlg.close(); if (!(await confirmBox(`Start over with an empty ${cloud().account}?`, `Everything you built in ${own() ? cloud().name : S.health.engines[S.info.engine].label}, your files and your lab progress there are removed. Exam answers stay.`, 'Reset'))) return; S.files = []; await api('/workspace/reset', { method: 'POST' }); S.lab = null; S.results = {}; closeDrawer(); await boot(); });
 }
 $('wsButton').onclick = () => workspaceDialog(false);
 const boot = guard(async () => {
   const a = await api('/workspace/access'); if (!a.unlocked) return unlockDialog(a.name, boot);
   S.info = await api('/workspace'); await refreshing;
   // Each cloud has its own projects. Coming back to a cloud starts in its sandbox.
-  if (S.project.startsWith('azure-') !== az()) { S.project = store.cptProject = sandbox(); S.file = 'main.tf'; S.files = []; S.lab = null; }
+  if (cloudOf(S.project) !== S.info.cloud) { S.project = store.cptProject = sandbox(); S.file = 'main.tf'; S.files = []; S.lab = null; }
   S.topo = null; $('cloudOff').hidden = true; applyCloud(); canvas.known = null; canvas.auto = true; lastDrawn = ''; closeDrawer();
   await Promise.all([refresh(), loadFiles(), loadLabs()]);
   if (S.project !== sandbox()) { S.lab = S.project; drawLabs(); }

@@ -5,7 +5,7 @@ Free, open cloud training tools built to feel like **"Cisco Packet Tracer for cl
 This repository has two parts:
 
 1. **Offline single-file HTML simulators** for **AWS, Azure, Google Cloud, and Oracle Cloud (OCI)**. Download one file and open it in any browser. Nothing to install, no server, no cloud account, and no internet connection needed.
-2. **Cloud Simulator interactive web app** (`app/`), a Dockerized Linux server app that runs **real Terraform, the real AWS CLI and the real Azure CLI** against isolated, simulated AWS accounts and Azure subscriptions, with hands-on labs and certification prep.
+2. **Cloud Simulator interactive web app** (`app/`), a Dockerized Linux server app that runs **real Terraform, the real AWS CLI, the real Azure CLI, and the real Google Cloud (`gcloud`) CLI** against isolated, simulated AWS accounts, Azure subscriptions, and GCP projects, with hands-on labs and certification prep.
 
 ## Repository structure
 
@@ -26,7 +26,7 @@ Cloud-Training/
 | [`azure/`](azure/) | Offline HTML simulator | Azure |
 | [`gcp/`](gcp/) | Offline HTML simulator | Google Cloud |
 | [`oci/`](oci/) | Offline HTML simulator | Oracle Cloud (OCI) |
-| [`app/`](app/) | Interactive web app (Linux installer or containers) | **AWS and Azure** (plus a 4-cloud Cross-Cloud Translator) |
+| [`app/`](app/) | Interactive web app (Linux installer or containers) | **AWS, Azure, and Google Cloud** (plus a 4-cloud Cross-Cloud Translator) |
 | [`docs/`](docs/) | Design notes and changelog | All |
 
 ---
@@ -71,12 +71,12 @@ That is all. There is nothing to install, no server, and no dependencies, and th
 
 ![Cloud Simulator: the capstone lab with a 200 OK and a valid certificate](app/preview-app.png)
 
-The web app, **Cloud Simulator**, goes beyond the in-browser simulations: trainees type **real Terraform, AWS CLI and Azure CLI commands**, and the app runs them against an isolated **simulated AWS account or Azure subscription**. It then draws the result as a live topology and traces packets and web requests hop by hop. No cloud account, keys, or bill is involved.
+The web app, **Cloud Simulator**, goes beyond the in-browser simulations: trainees type **real Terraform, AWS CLI, Azure CLI, and `gcloud` CLI commands**, and the app runs them against an isolated **simulated AWS account, Azure subscription, or GCP project**. It then draws the result as a live topology and traces packets and web requests hop by hop. No cloud account, keys, or bill is involved.
 
 - **Real AWS CLI + real Terraform** (`init`, `plan`, `apply`, `destroy`) against two switchable simulated AWS engines, **LocalStack 4.14.0** and **Moto 5.2.7**.
-- **Azure, when you turn it on** with `./install.sh --clouds aws,azure`: the real Azure CLI and the `azurerm` Terraform provider against **floci-az 0.20.0**, with a cloud switch at the top of the page.
-- **18 auto-verified hands-on labs**: 12 for AWS, from a first VPC to a senior production-outage capstone, and 6 for Azure (network, storage, virtual machine and NSG, Key Vault, managed identity, load balancer troubleshooting). Each lab comes with **Check** buttons that inspect the real simulated resources.
-- **Cert Prep Center** for **AWS Cloud Practitioner (CLF-C02)** and **Solutions Architect Associate (SAA-C03)**, and for **Azure Fundamentals (AZ-900)** and **Azure Administrator (AZ-104)**: 117 original practice questions (68 AWS, 49 Azure) with explanations, study notes, a timed mock exam, and readiness scores.
+- **Azure and Google Cloud (optional)** via `--clouds aws,azure`, `--clouds aws,gcp`, or `--clouds aws,azure,gcp` — or toggled directly from the **Updates** panel in the web UI: real Azure CLI + `azurerm` against **floci-az 0.20.0**, and real `gcloud` CLI + `google` provider against **floci-gcp 0.16.0**, with a cloud switch at the top of the page.
+- **24 auto-verified hands-on labs**: 12 for AWS, 6 for Azure, and 6 for Google Cloud (VPC, Cloud Storage, Compute Engine + firewall, Secret Manager, IAM service account, load balancer troubleshooting). Each lab comes with **Check** buttons that inspect the real simulated resources.
+- **Cert Prep Center** for **AWS (CLF-C02, SAA-C03)**, **Azure (AZ-900, AZ-104)**, and **Google Cloud (ACE, PCA)**: 165 original practice questions (68 AWS, 49 Azure, 48 GCP) with explanations, study notes, a timed mock exam, and readiness scores.
 - **Cross-Cloud Translator**: 35 cloud services mapped side by side across AWS, Azure, GCP, and OCI, with CLI commands and Terraform resources.
 - **IAM Policy Evaluator** and **Run as**: Allow / Explicit Deny / Implicit Deny with the exact deciding statement.
 - **Multi-user workspaces**: each trainee picks a workspace name and gets a separate simulated account, Terraform files, and progress. An optional PIN protects one workspace, and an optional shared password protects the site.
@@ -94,9 +94,9 @@ Full details are in [`app/README.md`](app/README.md).
 | Offline HTML simulators | Yes | Yes | Yes | Yes |
 | Interactive web app (`app/`) | **Yes** | **Yes** (optional) | Roadmap | Roadmap |
 
-The four offline HTML simulators cover **AWS, Azure, GCP, and OCI**. The interactive **Cloud Simulator web app supports AWS and Azure** for hands-on CLI and Terraform work, plus the Cross-Cloud Translator, which covers all four clouds. AWS is on by default. Azure is off until you install with `--clouds aws,azure`.
+The four offline HTML simulators cover **AWS, Azure, GCP, and OCI**. The interactive **Cloud Simulator web app supports AWS, Azure, and Google Cloud (GCP)** for hands-on CLI and Terraform work, plus the Cross-Cloud Translator, which covers all four clouds. AWS is on by default; Azure and Google Cloud can be enabled at install time (`--clouds aws,azure,gcp`) or toggled from the **Updates** dialog in the web UI.
 
-**Planned:** interactive support for **GCP and OCI** in the web app. Google Cloud has partial local emulators (for example for Pub/Sub, Firestore, and Cloud Storage) that can be combined with lightweight local API mocks. OCI has no LocalStack-style emulator, so its core networking, compute, and IAM flows would use a focused mock backend.
+**Planned:** interactive support for **Oracle Cloud (OCI)** in the web app (via `floci-oci`, `oci` CLI, and the `oracle/oci` Terraform provider), plus an optional 30-minute idle workspace auto-suspend and restore feature.
 
 ---
 
@@ -286,7 +286,7 @@ Ubuntu 24.04 and Fedora 44 were tested as full systemd systems in isolated names
 - There is **no login by default**. Set a password (`--password`) if people you do not know can reach the server.
 - **Workspaces are open unless they have a PIN.** Anyone who knows a workspace name can open it. To stop that, click the workspace name at the top right and set a PIN of 4 to 8 digits. It keeps classmates out of each other's work; it is not a strong password.
 - Keep it on your internal network. It is a training tool, not a hardened public service.
-- Terraform providers come from a local mirror limited to the AWS, archive, and random providers (plus `azurerm` when Azure is on), so `terraform init` works offline.
+- Terraform providers come from a local mirror limited to the AWS, archive, and random providers (plus `azurerm` when Azure is on and `google` when GCP is on), so `terraform init` works offline.
 
 ---
 

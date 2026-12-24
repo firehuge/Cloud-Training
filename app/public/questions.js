@@ -14,6 +14,13 @@ export const EXAMS = {
   az104: { cloud: 'azure', name: 'Azure Administrator', code: 'AZ-104', questions: 50, minutes: 100, pass: 700, domains: [
     { id: 'identity', name: 'Identities and governance', weight: 24 }, { id: 'storage', name: 'Storage', weight: 19 }, { id: 'compute', name: 'Compute', weight: 24 },
     { id: 'network', name: 'Virtual networking', weight: 19 }, { id: 'monitor', name: 'Monitor and maintain', weight: 14 }] },
+  // The weights are from Google's exam guides. Google says "50 to 60" questions and does not publish a pass mark.
+  ace: { cloud: 'gcp', name: 'Associate Cloud Engineer', code: 'ACE', questions: 55, minutes: 120, domains: [
+    { id: 'setup', name: 'Setting up an environment', weight: 20 }, { id: 'build', name: 'Planning and implementing', weight: 30 },
+    { id: 'operate', name: 'Successful operation', weight: 30 }, { id: 'access', name: 'Access and security', weight: 20 }] },
+  pca: { cloud: 'gcp', name: 'Professional Cloud Architect', code: 'PCA', questions: 55, minutes: 120, domains: [
+    { id: 'design', name: 'Designing and planning', weight: 25 }, { id: 'provision', name: 'Managing and provisioning', weight: 17.5 }, { id: 'secure', name: 'Security and compliance', weight: 17.5 },
+    { id: 'optimize', name: 'Analyzing and optimizing', weight: 15 }, { id: 'implement', name: 'Managing implementation', weight: 12.5 }, { id: 'excel', name: 'Operations excellence', weight: 12.5 }] },
 };
 export const TOPICS = { billing: 'Billing and pricing', shared: 'Shared responsibility', wellarch: 'Well-Architected', storage: 'Storage tiers and lifecycle', databases: 'Managed databases', network: 'Networking and hybrid', security: 'IAM and security', serverless: 'Serverless and decoupling', dr: 'Disaster recovery', basics: 'Cloud basics and service types', governance: 'Governance and infrastructure as code', compute: 'Virtual machines and web apps', monitor: 'Monitoring and backup' };
 
@@ -409,5 +416,169 @@ q('az104-24', 'monitor', 'dr', null, 'If a region fails, important VMs must be r
 q('az104-25', 'monitor', 'monitor', 'azure-lab6', 'You want to search the logs of 40 VMs with one query and keep them for 90 days. Where do you send the logs?',
   [['To a Log Analytics workspace', 'It collects logs from many resources, you query them with KQL, and you choose how long they stay.']],
   [['To the Activity log', 'It records management actions, such as who deleted a VM. It does not hold logs from inside VMs.'], ['To a disk on each VM', 'Then you would have to search 40 machines one by one.'], ['To an action group', 'It sends notifications. It stores nothing.']]);
+
+// ---------- Google Cloud ACE: Setting up a cloud solution environment ----------
+q('ace-1', 'setup', 'governance', 'gcp-lab1', 'A company has 30 projects. Every team in Finance needs the same access and rules in all Finance projects, also in projects made later. What do you set up?',
+  [['A folder for Finance, with the roles and policies on the folder', 'Projects inherit roles and organization policies from their folder, so new projects get them at once.']],
+  [['The same label on every Finance project', 'Labels sort costs and resources. They do not give access.'], ['One project that holds all Finance work', 'Then the teams share quotas, networks and rights, and one mistake reaches everyone.'], ['A script that copies the roles every night', 'New projects would wait a day, and any change by hand comes back later.']]);
+q('ace-2', 'setup', 'billing', null, 'You want an email when a project has used 80 percent of its monthly budget. What do you create?',
+  [['A budget with an alert threshold on the Cloud Billing account', 'A budget compares the spending with an amount you choose and sends an alert at each threshold.']],
+  [['A quota on the number of VMs', 'A quota limits how much of a resource you can use. It does not look at money.'], ['A budget, because it shuts down the project at 80 percent', 'A budget only notifies. Stopping things needs automation that you build yourself.'], ['An uptime check', 'It tests whether a website answers. It knows nothing about costs.']]);
+q('ace-3', 'setup', 'governance', 'gcp-lab1', 'A command that creates a VM in a new project fails with the message that compute.googleapis.com has not been used in this project before. What is missing?',
+  [['The Compute Engine API has to be enabled in the project', 'Each service is an API that is turned on per project, for example with gcloud services enable compute.googleapis.com.']],
+  [['The project needs a second region', 'Projects are global. You choose a region for each resource.'], ['Your account needs the Owner role on the organization', 'Far too much. The message is about the project, not about your rights.'], ['The gcloud CLI has to be installed again', 'The CLI works, because it reached the API and got an answer.']]);
+q('ace-4', 'setup', 'billing', null, 'Finance wants to analyze Google Cloud costs with SQL, per label and per project. What do you turn on?',
+  [['Export of Cloud Billing data to BigQuery', 'Billing data then lands in BigQuery tables, with labels and projects as columns that you can query.']],
+  [['Audit logs for every service', 'They record who did what. They do not hold prices.'], ['The pricing calculator', 'It estimates a design before you build it. It does not show what you spent.'], ['A budget alert for every label', 'It sends messages at a threshold. You cannot run your own questions on it.']]);
+q('ace-5', 'setup', 'governance', null, 'You work in two projects all day and keep running gcloud commands in the wrong one. What is the clean way to switch?',
+  [['Make a named gcloud configuration for each project and activate the one you need', 'A configuration holds the project, account, region and zone, and gcloud config configurations activate switches them together.']],
+  [['Install the gcloud CLI twice', 'One installation is enough, because it can hold many configurations.'], ['Move both workloads into one project', 'That mixes their access, quotas and costs only to save typing.'], ['Delete the other project while you work', 'This removes real resources. Projects are not a setting of your terminal.']]);
+
+// ---------- ACE: Planning and implementing a cloud solution ----------
+q('ace-6', 'build', 'compute', null, 'A team has a container that answers web requests. Traffic drops to nothing at night, and nobody wants to manage servers. Where should it run?',
+  [['Cloud Run', 'It runs containers, scales with the requests, goes down to zero, and you pay while it works.']],
+  [['A managed instance group', 'It needs at least one running VM for most setups, and you look after the images.'], ['GKE Standard', 'You manage node pools and pay for the nodes at night too.'], ['One Compute Engine VM', 'It costs the same day and night, and it does not grow with the traffic.']]);
+q('ace-7', 'build', 'storage', 'gcp-lab2', 'Files are read about once a year for an audit and must be kept for seven years. When they are needed, they must open at once. Which storage class is the cheapest that fits?',
+  [['Archive', 'It has the lowest storage price and a minimum of 365 days, and files still open in milliseconds.']],
+  [['Standard', 'It is made for data that is used often, and costs the most to store.'], ['Nearline', 'It is made for data that is read about once a month.'], ['Archive, after restoring the files for a few hours', 'That is how some other clouds work. In Cloud Storage no restore step is needed.']]);
+q('ace-8', 'build', 'network', 'gcp-lab1', 'Servers in us-central1 and europe-west1 must reach each other over private addresses. Both are in the same VPC, in different subnets. What do you need between the regions?',
+  [['Nothing more than firewall rules that allow the traffic', 'A VPC is global, and the routes between its subnets are there from the start.']],
+  [['VPC Network Peering', 'It connects two VPCs. Here there is only one.'], ['A Cloud VPN tunnel', 'It links your VPC with a network outside it.'], ['An external IP address on each server', 'The traffic would use public addresses for no reason.']]);
+q('ace-9', 'build', 'network', 'gcp-lab1', 'You make a VPC for production and later want to connect it to the office network. Which subnet mode do you choose?',
+  [['Custom mode, so that you pick each region and range', 'You avoid ranges that the office already uses, and you get only the subnets you need.']],
+  [['Auto mode, because it is faster', 'It takes fixed ranges in every region, and these can overlap with other networks.'], ['Auto mode, and change the ranges later', 'You cannot freely move ranges once servers use them.'], ['Legacy mode', 'Legacy networks have no subnets and can no longer be created for new work.']]);
+q('ace-10', 'build', 'databases', null, 'An online shop uses PostgreSQL. It runs in one region, and the team wants backups, patches and failover to another zone without doing the work. What do you choose?',
+  [['Cloud SQL for PostgreSQL with high availability', 'Google runs the database and keeps a standby in a second zone that takes over by itself.']],
+  [['Bigtable', 'It is a NoSQL database for huge tables. PostgreSQL apps cannot use it as it is.'], ['PostgreSQL on a Compute Engine VM', 'It works, but then backups, patches and failover are your job.'], ['BigQuery', 'It is made for analysis over large data, not for the orders of a shop.']]);
+q('ace-11', 'build', 'compute', null, 'A nightly batch job can stop and continue at any time. You want the lowest price for its VMs. What do you use?',
+  [['Spot VMs', 'They use spare capacity at a large discount, and Google can stop them at short notice.']],
+  [['Sole-tenant nodes', 'They reserve a whole server for you and cost more.'], ['VMs with a three-year commitment', 'A commitment pays off for work that runs all the time, not for a few hours at night.'], ['Larger VMs that finish sooner', 'The price grows with the size, so there is no real saving.']]);
+q('ace-12', 'build', 'serverless', null, 'Each time a file arrives in a bucket, a small piece of code must run. Which TWO parts fit together without a server that waits?',
+  [['An Eventarc trigger for new objects in the bucket', 'It delivers the event from Cloud Storage to your code.'], ['A Cloud Run function that handles the event', 'It runs only when the event arrives, so waiting costs nothing.']],
+  [['A VM that lists the bucket every minute', 'It runs and costs money all day, also when nothing arrives.'], ['A Cloud SQL database that stores the files', 'A database does not react to files in a bucket.']]);
+
+// ---------- ACE: Ensuring successful operation ----------
+q('ace-13', 'operate', 'storage', 'gcp-lab2', 'Someone overwrote an important file in a bucket that has Object Versioning turned on. How do you get the old content back?',
+  [['List all versions and copy the old generation over the current one', 'Every version has a generation number, and gs://BUCKET/FILE#NUMBER names exactly one of them.']],
+  [['Ask Google support for the backup', 'Google does not keep a private backup for you. Your protection is versioning and soft delete.'], ['Turn versioning off and on again', 'That changes only what happens to later uploads.'], ['Nothing, because overwriting is final', 'Without versioning it might be. Here the old copy is still in the bucket.']]);
+q('ace-14', 'operate', 'network', 'gcp-lab3', 'A VM runs a web server, but browsers time out. The VM has an external address and the tag "web". A firewall rule allows tcp:80 for the tag "www". What do you change?',
+  [['Give the VM the tag "www", or use the tag "web" in the rule', 'A rule with a target tag counts only for VMs that have this exact tag.']],
+  [['Add an allow rule for outgoing traffic', 'Rules are stateful, so answers to an allowed request may always leave.'], ['Restart the VM', 'Firewall rules and tags work at once. A restart changes nothing.'], ['Give the VM a second external address', 'The packet reaches the VM\'s address already. The firewall drops it.']]);
+q('ace-15', 'operate', 'monitor', null, 'You need to know who deleted a firewall rule last Tuesday. Where do you look?',
+  [['Admin Activity audit logs in Cloud Logging', 'They record every change to the settings of resources, are always on, and are kept for 400 days.']],
+  [['Data Access audit logs', 'They record who reads data and settings. Most are off until you turn them on.'], ['VPC Flow Logs', 'They show network connections, not who changed a rule.'], ['Cloud Trace', 'It shows how long the parts of a request take.']]);
+q('ace-16', 'operate', 'monitor', null, 'You want to see the memory use inside your Compute Engine VMs in Cloud Monitoring. What must you do first?',
+  [['Install the Ops Agent on the VMs', 'Google sees processor and disk from outside, but memory use needs an agent inside the system.']],
+  [['Open port 8125 to the internet', 'Monitoring needs no open port, and this one would only be a risk.'], ['Move the VMs to larger machine types', 'The size has no influence on which numbers are collected.'], ['Create a log bucket', 'It stores logs. It does not measure memory.']]);
+q('ace-17', 'operate', 'compute', null, 'A managed instance group runs version 1 of an app. You want to bring in version 2 step by step, without downtime. What do you do?',
+  [['Make a new instance template and start a rolling update', 'The group replaces a few VMs at a time, and you choose how many may be missing or extra.']],
+  [['Edit the instance template that the group uses', 'Instance templates cannot be changed. You make a new one.'], ['Sign in to each VM and install version 2', 'When the group heals or grows, new VMs would still get version 1.'], ['Delete the group and create it again', 'The app is down until the new group is ready.']]);
+q('ace-18', 'operate', 'dr', null, 'You want a copy of a VM\'s disk every night and want to keep each copy for 14 days. What is the simplest way?',
+  [['Attach a snapshot schedule to the disk', 'Google takes the snapshots at the time you choose and deletes the old ones by itself.']],
+  [['Run a script on your laptop every night', 'It fails when the laptop is off, and old snapshots pile up.'], ['Create a machine image by hand each evening', 'It works, but a person has to do it and to clean up.'], ['Use a larger disk', 'More space is not a second copy.']]);
+q('ace-19', 'operate', 'governance', 'gcp-lab3', 'You made a firewall rule by hand, and now want Terraform to manage it without making it again. What do you do?',
+  [['Write the resource in code, then run terraform import and check with a plan', 'Import writes the real rule into the state. A plan with no changes proves that code and reality match.']],
+  [['Run terraform apply and ignore the error', 'Terraform tries to create a rule with a name that is taken, and stops.'], ['Delete the state file', 'Then Terraform forgets everything it manages, which makes it worse.'], ['Run terraform destroy, then apply', 'Terraform does not know the rule, and destroy would remove everything else.']]);
+
+// ---------- ACE: Configuring access and security ----------
+q('ace-20', 'access', 'security', 'gcp-lab5', 'An app on a VM only reads files from one bucket. How do you give it access?',
+  [['Attach a service account to the VM, with Storage Object Viewer on that bucket', 'The app gets short-lived credentials by itself, and the role covers one bucket only.']],
+  [['Give the default service account the Editor role on the project', 'The app could then change nearly everything in the project.'], ['Download a service account key and copy it to the VM', 'A key file can leak and stays valid until someone removes it.'], ['Make the bucket public', 'Then everyone can read it, not only your app.']]);
+q('ace-21', 'access', 'security', 'gcp-lab3', 'Admins need SSH to VMs that have no external address. You do not want to open port 22 to the internet. What do you use?',
+  [['Identity-Aware Proxy, with a firewall rule that allows its range 35.235.240.0/20', 'Admins sign in with their Google account first, and the VMs need no public address.']],
+  [['A firewall rule that allows port 22 from 0.0.0.0/0', 'This opens SSH to the whole internet, and it does not help VMs without a public address.'], ['An external address on each VM only during office hours', 'The VMs would be open to the world for eight hours a day.'], ['Cloud NAT', 'It lets private VMs start connections to the outside. It does not let anyone in.']]);
+q('ace-22', 'access', 'security', 'gcp-lab4', 'A password sits in the source code of an app. Where should it go, and how does the app get it?',
+  [['In Secret Manager, read by the app\'s service account', 'Access is controlled by IAM for each secret, every value is a version, and reads can be logged.']],
+  [['In a label on the VM', 'Everyone who can look at the VM can read its labels.'], ['In a public bucket with a name that is hard to guess', 'Anyone who finds the address can read it.'], ['In a comment in the Terraform code', 'It is still in Git, only in another file.']]);
+q('ace-23', 'access', 'security', 'gcp-lab5', 'Which TWO are good habits when you give out roles?',
+  [['Give roles to groups instead of single people', 'When someone changes teams, you change the group and not dozens of policies.'], ['Use predefined roles on the smallest resource that works', 'The person gets what the job needs, and nothing around it.']],
+  [['Give Owner first, and remove it when there is trouble', 'The damage is done by then, and nobody remembers to remove it.'], ['Share one admin account in the team', 'The audit logs can then no longer say who did something.']]);
+q('ace-24', 'access', 'security', 'gcp-lab5', 'A user has Viewer on the organization and Storage Admin on one project. What can the user do in that project?',
+  [['See everything, and manage all buckets and files', 'Roles add up. What comes from above and what is set on the project count together.']],
+  [['Only see things, because the organization has the last word', 'Inherited roles do not take anything away. Only a deny policy could do that.'], ['Only manage storage, because the project role replaces the other one', 'A role lower down never replaces an inherited one.'], ['Nothing, because the two roles conflict', 'Allow roles cannot conflict. They only add rights.']]);
+
+// ---------- Google Cloud PCA: Designing and planning ----------
+q('pca-1', 'design', 'databases', null, 'A payment system serves customers on three continents. It needs SQL, strong consistency everywhere and very high availability. Which database do you design for?',
+  [['Spanner in a multi-region configuration', 'It is a relational database that keeps strong consistency across regions and grows by adding nodes.']],
+  [['Cloud SQL with read replicas on each continent', 'Replicas can lag behind, and all writes still go to one region.'], ['Firestore with one database per continent', 'The copies would not know each other, and it is not a relational database.'], ['BigQuery', 'It analyzes large data. It is not made for many small payments.']]);
+q('pca-2', 'design', 'network', null, 'A company needs a private connection of 10 Gbps or more between its data center and Google Cloud, with steady latency. Its data center is in a location where Google has a presence. What do you propose?',
+  [['Dedicated Interconnect, with links in two places for availability', 'It is a direct physical connection of 10 Gbps or more that does not cross the public internet.']],
+  [['One HA VPN tunnel', 'It uses the public internet, and one tunnel carries only a few Gbps.'], ['VPC Network Peering', 'It connects two VPCs. It does not reach a data center.'], ['A global external load balancer', 'It brings web users to your servers. It is no link between networks.']]);
+q('pca-3', 'design', 'wellarch', 'gcp-lab6', 'A web app must stay up when a whole region fails. Users should always reach the closest healthy region at one address. What is the core of the design?',
+  [['A global external Application Load Balancer with backends in several regions', 'One anycast address serves everyone, and the load balancer skips regions that fail their health checks.']],
+  [['A VM in each region, and users pick one from a list', 'Users would have to notice the failure and switch by themselves.'], ['A regional load balancer in the largest region', 'It fails together with its region.'], ['One zone with more VMs', 'More servers in one place do not help when the place is gone.']]);
+q('pca-4', 'design', 'serverless', null, 'Thousands of devices send readings, with sudden peaks. The part that processes them must not lose data when it is slow for a while. What do you put in between?',
+  [['Pub/Sub', 'It accepts the messages at any speed and keeps them until the processing part has confirmed them.']],
+  [['A larger database server', 'It moves the limit, but the next peak hits it again.'], ['Cloud CDN', 'It caches answers for readers. It does not hold messages that come in.'], ['A cron job that asks every device', 'Thousands of devices would have to be reachable, and readings get lost in between.']]);
+q('pca-5', 'design', 'dr', null, 'The business says: after a disaster we may lose 15 minutes of data, and must be back within 4 hours. What do these two numbers tell you?',
+  [['The recovery point objective is 15 minutes and the recovery time objective is 4 hours', 'The first decides how often you copy data. The second decides how much must be ready in the other region.']],
+  [['The recovery time objective is 15 minutes and the recovery point objective is 4 hours', 'It is the other way round. The point is about data, and the time is about being back.'], ['Both are service level agreements of Google', 'They are goals of the business. Google\'s agreements are about its services.'], ['Backups once a day are enough', 'A daily backup can lose up to 24 hours of data.']]);
+q('pca-6', 'design', 'compute', null, 'A company wants to move 200 VMs out of its data center within three months and improve them later. What do you suggest for the first step?',
+  [['Move the VMs as they are with Migrate to Virtual Machines', 'It copies running VMs to Compute Engine with short downtime. Modernizing can follow when the deadline is met.']],
+  [['Rewrite all apps for Cloud Run first', 'That is good later, but not for 200 systems in three months.'], ['Install each server again by hand', 'It is slow, and small differences will break some apps.'], ['Wait until all apps run in containers', 'The data center contract will not wait for that.']]);
+
+// ---------- PCA: Managing and provisioning ----------
+q('pca-7', 'provision', 'network', null, 'Many projects should use the same network, which one central team runs. App teams must keep control of their own VMs. What do you use?',
+  [['Shared VPC', 'The host project owns the network, and service projects place their VMs in its subnets.']],
+  [['The Owner role for all teams on one large project', 'Then every team could change the network and the VMs of the others.'], ['A separate VPC with the same range in every project', 'Networks with the same range can never be connected.'], ['External addresses for all traffic between projects', 'Private traffic would go over public addresses, and the central team controls nothing.']]);
+q('pca-8', 'provision', 'network', null, 'Three VPCs are peered: A with B, and B with C. Servers in A cannot reach servers in C. Why?',
+  [['VPC Network Peering is not transitive', 'A peering connects exactly two networks. A and C need their own peering, or another design such as Network Connectivity Center.']],
+  [['B must have an external address', 'Peering uses only private addresses.'], ['The three VPCs are in different regions', 'A VPC is global, so regions do not matter for peering.'], ['A firewall in B blocks the traffic', 'The traffic never enters B, because there is no route from A to C.']]);
+q('pca-9', 'provision', 'governance', null, 'Several engineers run Terraform for the same production project. Where do you keep the state file?',
+  [['In a Cloud Storage bucket with versioning, as a remote backend', 'All use the same state, Terraform locks it during a change, and you can go back to an older version.']],
+  [['In Git, next to the code', 'State can hold passwords, and Git does not stop two people from applying at once.'], ['On the laptop of the lead engineer', 'Nobody else can work, and a broken laptop loses the state.'], ['Nowhere, because Terraform finds the resources by itself', 'Without state Terraform would try to create everything again.']]);
+q('pca-10', 'provision', 'compute', null, 'A team wants Kubernetes, but does not want to size, patch or pay for idle nodes. Which GKE mode fits?',
+  [['Autopilot', 'Google runs the nodes, and in general you pay for what your pods request.']],
+  [['Standard with one large node pool', 'You would still choose, watch and pay for the nodes.'], ['Kubernetes installed on Compute Engine VMs', 'Then the team runs the control plane as well.'], ['Standard with Spot nodes only', 'It is cheaper, but nodes can vanish, and you still manage the pools.']]);
+
+// ---------- PCA: Security and compliance ----------
+q('pca-11', 'secure', 'security', null, 'A company fears that someone with valid credentials copies data from BigQuery and Cloud Storage to a project outside the company. Which control is made for this?',
+  [['VPC Service Controls', 'It puts a perimeter around Google\'s services, so data cannot leave it even when the user has the right role.']],
+  [['Firewall rules that block outgoing traffic', 'They work on VMs. These services are reached through Google\'s APIs.'], ['Longer passwords', 'The person in this story already has valid credentials.'], ['Cloud Armor', 'It protects websites behind a load balancer against attacks from outside.']]);
+q('pca-12', 'secure', 'security', null, 'A regulator demands that the company can make its data unreadable at any moment by turning off a key. What do you use?',
+  [['Customer-managed encryption keys in Cloud KMS', 'You own the key. When you disable it, the services can no longer read the data.']],
+  [['The default encryption at rest', 'It is always on, but Google manages the keys and you cannot turn them off.'], ['HTTPS for all connections', 'It protects data on its way, not the stored data.'], ['Uniform bucket-level access', 'It makes permissions simpler. It does not use a key of yours.']]);
+q('pca-13', 'secure', 'governance', null, 'No VM in the whole company may ever get an external IP address, whoever creates it. How do you enforce this?',
+  [['With an organization policy constraint on the organization', 'It refuses such VMs in every project below, also for project owners.']],
+  [['With a wiki page for all teams', 'It asks nicely, but it stops nobody.'], ['By removing the Compute Admin role from everyone', 'Then nobody can create VMs at all.'], ['With a script that deletes external addresses each night', 'Until the script runs, the VM is open to the internet.']]);
+q('pca-14', 'secure', 'security', 'gcp-lab5', 'A build pipeline outside Google Cloud deploys to your project. Today it uses a service account key that never expires. What is the better design?',
+  [['Workload Identity Federation', 'The pipeline proves who it is with its own identity and gets a short-lived token. There is no key to steal.']],
+  [['A new key each year', 'A stolen key would still work for months.'], ['The key in the source code, but encrypted', 'Then you have to hide the password for the encryption instead.'], ['The personal account of an engineer', 'The pipeline breaks when the engineer leaves, and the logs name the wrong person.']]);
+
+// ---------- PCA: Analyzing and optimizing ----------
+q('pca-15', 'optimize', 'billing', null, 'A set of VMs has run day and night for a year, and will keep running for at least three more. Which step lowers the cost the most without touching the app?',
+  [['A three-year committed use discount', 'You promise to use the resources and pay much less for them than on demand.']],
+  [['Spot VMs', 'They are cheap, but can stop at any moment, and this app must keep running.'], ['Moving the VMs to another project', 'The price is the same in every project of the billing account.'], ['Larger VMs', 'They cost more, and nobody asked for more power.']]);
+q('pca-16', 'optimize', 'storage', 'gcp-lab2', 'Logs are read often in the first month, rarely until day 90, and never after one year. How do you cut the cost without daily work?',
+  [['Lifecycle rules that move files to a colder class and delete them after a year', 'The rules run by themselves, and each file costs only what its age deserves.']],
+  [['Keep everything in Standard, to be safe', 'This is the most expensive way to store files that nobody reads.'], ['Upload directly to Archive', 'Reading costs more there, and the files are read often in the first month.'], ['Ask the team to clean up each quarter', 'It will be forgotten, and mistakes delete the wrong files.']]);
+q('pca-17', 'optimize', 'monitor', null, 'The product team and the operations team argue about whether the service is reliable enough to release new features. What gives them a shared answer?',
+  [['A service level objective with an error budget', 'Both agree on a target. As long as errors stay below the budget, releases go on. If it is used up, reliability comes first.']],
+  [['A goal of zero errors', 'It cannot be reached, and it would stop every release.'], ['The number of alerts per week', 'Alerts show how noisy the monitoring is, not how users feel.'], ['The service level agreement of Google', 'It covers Google\'s services, not your own app.']]);
+q('pca-18', 'optimize', 'wellarch', null, 'Which TWO changes make a system easier to run, according to the Google Cloud Well-Architected Framework?',
+  [['Automate deployments and make small changes often', 'Small, repeatable steps are easier to test, to understand and to undo.'], ['Define what healthy means, and watch it', 'You find problems before your users tell you.']],
+  [['Change production by hand to save time', 'Nobody knows later what was changed, and it cannot be repeated.'], ['Collect all changes in one large release per year', 'A large release has many possible causes when something breaks.']]);
+
+// ---------- PCA: Managing implementation ----------
+q('pca-19', 'implement', 'governance', null, 'Terraform changes to production should be checked by a second person before they run. What process do you set up?',
+  [['Changes come as pull requests, the pipeline shows the plan, and apply runs after approval', 'The reviewer sees the exact effect before it happens, and Git keeps the history.']],
+  [['Everyone applies from a laptop and writes an email afterwards', 'The check comes too late, and nobody sees the plan.'], ['Only the console may be used', 'Clicks cannot be reviewed before they happen, and they cannot be repeated.'], ['Terraform runs each night without anyone looking', 'A mistake then reaches production while all are asleep.']]);
+q('pca-20', 'implement', 'compute', null, 'You want to give a new version on Cloud Run to 5 percent of the users first, and go back at once if it fails. How?',
+  [['Deploy it as a new revision without traffic, then split the traffic between the revisions', 'Old revisions stay available, so going back is only a change of the percentages.']],
+  [['Deploy it, and ask 5 percent of the users to test', 'All users get the new version, whatever you ask.'], ['Make a second project with a copy of the app', 'It works, but you must split the users yourself and keep two setups equal.'], ['Delete the old revision, then deploy', 'You lose the quick way back, and there may be a gap.']]);
+q('pca-21', 'implement', 'serverless', null, 'An app calls a slow partner service for each order, and customers wait for it. The partner accepts only 10 calls per second. What do you change?',
+  [['Put the calls in a Cloud Tasks queue with a rate limit, and answer the customer at once', 'The queue calls the partner at the allowed speed and tries again when a call fails.']],
+  [['Send all calls at the same time from more servers', 'The partner would refuse most of them.'], ['Make the customer\'s browser wait longer', 'It hides the problem and makes it worse for the customer.'], ['Store the orders in Cloud CDN', 'It caches web content. It cannot call a partner.']]);
+
+// ---------- PCA: Solution and operations excellence ----------
+q('pca-22', 'excel', 'monitor', 'gcp-lab6', 'A global load balancer answers 502 for all requests. The VMs run, and the app answers on each VM itself. What do you check first?',
+  [['Whether the firewall lets 35.191.0.0/16 and 130.211.0.0/22 reach the VMs', 'The health checks come from these ranges. When they are blocked, no server counts as healthy.']],
+  [['Whether the DNS name is right', 'The answer 502 comes from the load balancer, so the name already works.'], ['Whether the VMs have external addresses', 'Servers behind a load balancer do not need them.'], ['Whether the users have the right IAM role', 'IAM does not decide about ordinary visitors of a website.']]);
+q('pca-23', 'excel', 'dr', null, 'Backups of a database run every night without errors. Why is that not enough to be sure that you can recover?',
+  [['Nobody has tried a restore, so regular recovery tests are missing', 'Only a test shows whether the backup is complete and how long a restore takes.']],
+  [['Backups must run every hour by law', 'How often depends on how much data the business may lose.'], ['Google deletes backups after a week', 'You choose how long backups are kept.'], ['Backups are useless in the cloud', 'Deletes, mistakes and attacks happen there too.']]);
+q('pca-24', 'excel', 'wellarch', null, 'After an outage, what does a good review look like?',
+  [['It looks for causes in the system without blaming people, and ends with tasks that have an owner', 'People then speak openly, and the same failure becomes less likely.']],
+  [['It finds the person who made the mistake', 'People will hide problems next time, and the weak spot in the system stays.'], ['It is skipped when the service is back', 'The cause is still there and will return.'], ['It is written, but only for the managers', 'The teams who could prevent the next outage do not learn from it.']]);
 
 export const QUESTIONS = list;

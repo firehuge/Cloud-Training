@@ -6,11 +6,14 @@
 #   sudo cloud-simulator-update --version 2.3.0     install this release
 #   sudo cloud-simulator-update --from <folder>     offline: use release files copied to this server
 #        [--images <bundle.tar.gz>]                 offline: container images made with install.sh --bundle
+#   sudo cloud-simulator-update --clouds aws,gcp    keep the version, but change which clouds are installed
+#        (with --latest, --version or --from: install that release with these clouds)
 #   cloud-simulator-update --verify <folder>        only check the signature and checksum of release files
 #
-# systemd runs it with --request when someone presses Install update in the web page. That request comes from a
-# container, so it is only trusted to name a version: this script downloads the release itself, checks its Ed25519
-# signature with the key below, and refuses anything that is not newer than what is installed.
+# systemd runs it with --request when someone presses Install update or Apply cloud changes in the web page. That
+# request comes from a container, so it is only trusted to name a version and to pick clouds from a fixed list. This
+# script downloads the release itself, checks its Ed25519 signature with the key below, and refuses anything older
+# than what is installed. The installed version is accepted only to change the clouds, and then nothing is downloaded.
 set -euo pipefail
 umask 022
 export HOME="${HOME:-/root}"   # systemd does not set it, and Docker keeps its proxy settings there
@@ -24,9 +27,9 @@ PUBLIC_KEY='-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEAeOT08wwwad+T0p4gz+p2Jda9dLhJaKscVUEeemO5wa4=
 -----END PUBLIC KEY-----'
 
-MODE=latest VERSION="" FROM="" IMAGES="" APP_DIR="" ID="" OLD="" WORK="" SWAPPED=0 LAST_PERCENT=0
+MODE="" VERSION="" CLOUDS="" OLD_CLOUDS="" FROM="" IMAGES="" APP_DIR="" ID="" OLD="" WORK="" SWAPPED=0 LAST_PERCENT=0
 
-usage() { sed -n '2,14s/^# \{0,1\}//p' "$0"; }
+usage() { sed -n '2,16s/^# \{0,1\}//p' "$0"; }
 log()   { printf '%s %s\n' "$(date '+%F %T')" "$*"; }
 
 # ---------- progress for the web page ----------
@@ -44,7 +47,7 @@ put() { # file name, text
 json() { printf '%s' "$1" | tr -d '\000-\037' | sed 's/\\/\\\\/g; s/"/\\"/g'; }
 progress() { # state percent message [rolled back]
   LAST_PERCENT="$2"
-  put status.json "{\"id\":\"$ID\",\"state\":\"$1\",\"version\":\"$VERSION\",\"from\":\"$OLD\",\"percent\":$2,\"message\":\"$(json "$3")\",\"rolledBack\":${4:-false},\"updatedAt\":\"$(date -u +%FT%TZ)\"}"
+  put status.json "{\"id\":\"$ID\",\"state\":\"$1\",\"version\":\"$VERSION\",\"from\":\"$OLD\",\"clouds\":\"$CLOUDS\",\"percent\":$2,\"message\":\"$(json "$3")\",\"rolledBack\":${4:-false},\"updatedAt\":\"$(date -u +%FT%TZ)\"}"
 }
 step() { log "$2"; progress running "$1" "$2"; }
 die() {
@@ -66,6 +69,13 @@ newer() { # is version 1 newer than version 2
     if [ "${a[i]}" -lt "${b[i]}" ]; then return 1; fi
   done
   return 1
+}
+is_clouds() { case "$1" in aws|aws,azure|aws,gcp|aws,azure,gcp) return 0 ;; *) return 1 ;; esac; }
+cloud_names() { printf '%s' "$1" | sed 's/aws/AWS/; s/azure/Azure/; s/gcp/Google Cloud/; s/,/, /g'; }
+installed_clouds() { # what install.sh was last run with
+  local c
+  c="$(sed -n 's/^CLOUDS=//p' "$APP_DIR/.install-state" 2>/dev/null | tail -n 1)"
+  if is_clouds "$c"; then printf '%s' "$c"; else printf 'aws'; fi
 }
 installed_version() { sed -n 's/^  "version": "\([0-9.]*\)",$/\1/p' "$APP_DIR/package.json" | head -n 1; }
 
@@ -98,8 +108,12 @@ read_request() {
   VERSION="$(printf '%s' "$text" | sed -n 's/.*"version": *"\([0-9.]\{5,20\}\)".*/\1/p')"
   at="$(printf '%s' "$text" | sed -n 's/.*"at": *\([0-9]\{13\}\)[^0-9].*/\1/p')"
   if ! is_version "$VERSION"; then VERSION=""; die "The request did not name a version."; fi
+  if [[ "$text" == *'"clouds"'* ]]; then
+    CLOUDS="$(printf '%s' "$text" | sed -n 's/.*"clouds": *"\([a-z,]\{3,20\}\)" *[,}].*/\1/p')"
+    if ! is_clouds "$CLOUDS"; then CLOUDS=""; die "The request named clouds that this server does not know."; fi
+  fi
   now="$(date +%s)"
-  if [ -z "$at" ] || [ $((now - at / 1000)) -gt 3600 ] || [ $((at / 1000 - now)) -gt 300 ]; then die "The request is too old. Press Install update again."; fi
+  if [ -z "$at" ] || [ $((now - at / 1000)) -gt 3600 ] || [ $((at / 1000 - now)) -gt 300 ]; then die "The request is too old. Press the button again."; fi
 }
 
 # ---------- download ----------
@@ -133,6 +147,9 @@ swap_back() {
   done
   SWAPPED=0
 }
+# install.sh writes the chosen clouds here, so a failed try must not leave its choice behind.
+save_state() { if [ -f "$APP_DIR/.install-state" ]; then cp -p -- "$APP_DIR/.install-state" "$WORK/install-state"; fi; }
+restore_state() { if [ -f "$WORK/install-state" ]; then cp -p -- "$WORK/install-state" "$APP_DIR/.install-state"; fi; }
 
 run_install() { # percent to start from, percent to end at, extra options...
   local to="$2" pid line percent="$1" before
@@ -155,6 +172,7 @@ run_install() { # percent to start from, percent to end at, extra options...
 on_exit() {
   local code=$?
   trap - EXIT
+  if [ -n "$WORK" ]; then restore_state; fi
   if [ "$SWAPPED" -eq 1 ]; then swap_back; if [ -n "$VERSION" ]; then progress failed "$LAST_PERCENT" "The update stopped unexpectedly. The files of version $OLD were put back." true; fi
   elif [ "$code" -ne 0 ] && [ -n "$VERSION" ] && [ -n "$APP_DIR" ]; then progress failed "$LAST_PERCENT" "The update stopped unexpectedly. Nothing was changed."; fi
   cleanup
@@ -170,6 +188,7 @@ while [ $# -gt 0 ]; do
     --latest)   MODE=latest; shift ;;
     --version)  need "$1" $#; MODE=version; VERSION="${2#v}"; shift 2 ;;
     --from)     need "$1" $#; MODE=from; FROM="$(realpath -- "$2")"; shift 2 ;;
+    --clouds)   need "$1" $#; CLOUDS="$2"; is_clouds "$CLOUDS" || { echo "--clouds must be one of: aws   aws,azure   aws,gcp   aws,azure,gcp" >&2; exit 2; }; shift 2 ;;
     --images)   need "$1" $#; IMAGES="$(realpath -- "$2")"; shift 2 ;;
     --verify)   need "$1" $#; MODE=verify; FROM="$(realpath -- "$2")"; shift 2 ;;
     --app)      need "$1" $#; APP_DIR="$(realpath -- "$2")"; shift 2 ;;
@@ -177,6 +196,8 @@ while [ $# -gt 0 ]; do
     *) echo "Unknown option: $1. See --help." >&2; exit 2 ;;
   esac
 done
+
+if [ -z "$MODE" ]; then if [ -n "$CLOUDS" ]; then MODE=clouds; else MODE=latest; fi; fi
 
 version_in() { # the one release in a folder
   local f=("$1"/cloud-simulator-[0-9]*.tar.gz) v
@@ -195,7 +216,7 @@ fi
 TRIGGER="$APP_DIR/update-trigger"
 ROOT="$(dirname "$APP_DIR")"
 if [ "$MODE" = announce ]; then
-  put host.json "{\"installed\":true,\"version\":\"$(installed_version)\"}"; exit 0
+  put host.json "{\"installed\":true,\"clouds\":true,\"version\":\"$(installed_version)\"}"; exit 0
 fi
 
 exec 9> /run/cloud-simulator-update.lock
@@ -203,6 +224,7 @@ flock -w 3600 9 || { echo "Another update is still running." >&2; exit 1; }
 touch "$LOG"; chmod 600 "$LOG"
 OLD="$(installed_version)"
 is_version "$OLD" || { echo "The installed version could not be read from $APP_DIR/package.json." >&2; exit 1; }
+OLD_CLOUDS="$(installed_clouds)"
 # Inside the app folder, so files keep their SELinux type and are swapped in one move.
 WORK="$(mktemp -d "$APP_DIR/.update-work.XXXXXX")"
 trap on_exit EXIT
@@ -210,11 +232,35 @@ trap 'exit 1' INT TERM
 
 case "$MODE" in
   request) read_request ;;
+  clouds)  VERSION="$OLD" ;;
   latest)  VERSION="$(newest_version)" || { VERSION=""; die "Could not reach GitHub to find the newest release."; }
            if ! is_version "$VERSION"; then VERSION=""; die "No release has been published yet."; fi ;;
   from)    if ! VERSION="$(version_in "$FROM")"; then VERSION=""; die "$FROM must hold one cloud-simulator-<version>.tar.gz with SHA256SUMS and SHA256SUMS.sig."; fi ;;
 esac
 if ! is_version "$VERSION"; then VERSION=""; die "That is not a version number."; fi
+EXTRA=(); [ -z "$IMAGES" ] || EXTRA=(--load "$IMAGES")
+[ -z "$CLOUDS" ] || EXTRA+=(--clouds "$CLOUDS")
+save_state
+
+# ---------- same version, other clouds ----------
+if [ -n "$CLOUDS" ] && [ "$VERSION" = "$OLD" ]; then
+  [ "$CLOUDS" != "$OLD_CLOUDS" ] || die "These clouds are installed already: $(cloud_names "$CLOUDS")."
+  step 5 "Changing the clouds to $(cloud_names "$CLOUDS")"
+  log "Running install.sh for this change. Its output is in $LOG"
+  if run_install 10 95 "${EXTRA[@]}"; then
+    save_state   # so on_exit keeps the new choice
+    log "Installed clouds: $(cloud_names "$CLOUDS")."
+    progress "done" 100 "Installed clouds: $(cloud_names "$CLOUDS")."
+    exit 0
+  fi
+  log "install.sh failed. The end of its output:"; tail -n 30 "$LOG" >&2 || true
+  step 96 "The change did not work. Going back to $(cloud_names "$OLD_CLOUDS")"
+  restore_state
+  # The image for the old choice has its own name, so this needs no internet and no build.
+  if run_install 96 99 --clouds "$OLD_CLOUDS" --no-build; then die "The clouds could not be changed." "The server is running with $(cloud_names "$OLD_CLOUDS") again. Adding a cloud needs internet access and free disk space. The log is /var/log/cloud-simulator-update.log on the server." true
+  else die "The clouds could not be changed." "The old choice, $(cloud_names "$OLD_CLOUDS"), was put back but did not start. The log is /var/log/cloud-simulator-update.log on the server." true; fi
+fi
+
 if ! newer "$VERSION" "$OLD"; then
   if [ "$MODE" = latest ]; then log "Version $OLD is installed and is the newest."; VERSION=""; exit 0; fi
   die "Version $VERSION is not newer than $OLD, which is installed."
@@ -249,19 +295,20 @@ SWAPPED=1
 if [ -f "$ROOT/VERSION" ] && [ "${APP_DIR##*/}" = app ]; then swap_in "$NEW" "$ROOT" root; fi
 swap_in "$NEW/app" "$APP_DIR" app
 
-EXTRA=(); [ -z "$IMAGES" ] || EXTRA=(--load "$IMAGES")
 log "Running install.sh. Its output is in $LOG"
 if run_install 35 95 ${EXTRA[@]+"${EXTRA[@]}"}; then
   SWAPPED=0
+  save_state   # so on_exit keeps the new settings
   # The images of the old version are not needed any more. This frees disk space, and may fail harmlessly.
-  docker image rm "cloud-packet-tracer-web:$OLD" "cloud-packet-tracer-web:$OLD-azure" >/dev/null 2>&1 || true
+  docker image rm "cloud-packet-tracer-web:$OLD" "cloud-packet-tracer-web:$OLD-azure" "cloud-packet-tracer-web:$OLD-gcp" "cloud-packet-tracer-web:$OLD-azure-gcp" >/dev/null 2>&1 || true
   log "Version $VERSION is running."
-  progress "done" 100 "Version $VERSION is installed."
+  progress "done" 100 "Version $VERSION is installed$([ -z "$CLOUDS" ] || printf ' with %s' "$(cloud_names "$CLOUDS")")."
 else
   log "install.sh failed. The end of its output:"; tail -n 30 "$LOG" >&2 || true
   step 96 "Version $VERSION did not start. Putting version $OLD back"
   swap_back
+  restore_state
   # The old images are still here, so this needs no internet and no build.
-  if run_install 96 99 --no-build; then die "Version $VERSION did not start." "Version $OLD was put back and is running. The log is /var/log/cloud-simulator-update.log on the server." true
+  if run_install 96 99 --clouds "$OLD_CLOUDS" --no-build; then die "Version $VERSION did not start." "Version $OLD was put back and is running. The log is /var/log/cloud-simulator-update.log on the server." true
   else die "Version $VERSION did not start." "Version $OLD was put back, but it did not start either. The log is /var/log/cloud-simulator-update.log on the server." true; fi
 fi

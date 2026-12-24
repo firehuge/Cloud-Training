@@ -1,0 +1,5 @@
+# Only for Azure and Google Cloud together. install.sh adds it after the files of both clouds, so the web image with all
+# the tools has a name of its own, and an earlier image stays on the server until it is not needed any more.
+services:
+  web:
+    image: cloud-packet-tracer-web:2.3.0-azure-gcp

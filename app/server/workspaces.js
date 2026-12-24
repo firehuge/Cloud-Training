@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { STSClient, AssumeRoleCommand } from '@aws-sdk/client-sts';
-import { AZURE, AZURE_ENABLED, DATA_DIR, ENGINES, DEFAULT_ENGINE, REGION, ROOT } from './config.js';
+import { AZURE, DATA_DIR, ENABLED_CLOUDS, ENGINES, DEFAULT_ENGINE, GCP, REGION, ROOT } from './config.js';
 
 // A workspace is one trainee's private sandbox: its own simulated AWS account per engine, its own
 // Terraform folders and state, and its own lab progress. Several people can share one server.
@@ -16,10 +16,10 @@ export function getWorkspace(name) {
   if (!NAME.test(name || '')) throw new UserError('Workspace names use 1-24 lowercase letters, numbers and dashes.');
   if (cache.has(name)) return cache.get(name);
   const dir = path.join(DATA_DIR, 'ws', name);
-  let meta = { cloud: 'aws', gen: 0, azureGen: 0, engine: DEFAULT_ENGINE, progress: {}, history: [], exam: { answers: {}, mocks: [] } };
+  let meta = { cloud: 'aws', gen: 0, azureGen: 0, gcpGen: 0, engine: DEFAULT_ENGINE, progress: {}, history: [], exam: { answers: {}, mocks: [] } };
   try { meta = { ...meta, ...JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')) }; } catch { /* first visit */ }
   if (!ENGINES[meta.engine]) meta.engine = DEFAULT_ENGINE;
-  if (meta.cloud !== 'azure' || !AZURE_ENABLED) meta.cloud = 'aws';
+  if (!ENABLED_CLOUDS.includes(meta.cloud)) meta.cloud = 'aws';
   const ws = { name, dir, ...meta };
   cache.set(name, ws);
   return ws;
@@ -28,14 +28,17 @@ export function getWorkspace(name) {
 export const isUsed = (ws) => fs.existsSync(ws.dir);
 export function saveWorkspace(ws) {
   fs.mkdirSync(ws.dir, { recursive: true });
-  const { cloud, gen, azureGen, engine, progress, history, exam, pin } = ws;
+  const { cloud, gen, azureGen, gcpGen, engine, progress, history, exam, pin } = ws;
   const file = path.join(ws.dir, 'meta.json');
-  fs.writeFileSync(file + '.tmp', JSON.stringify({ cloud, gen, azureGen, engine, progress, history: history.slice(-200), exam, pin }, null, 1), { mode: 0o600 });
+  fs.writeFileSync(file + '.tmp', JSON.stringify({ cloud, gen, azureGen, gcpGen, engine, progress, history: history.slice(-200), exam, pin }, null, 1), { mode: 0o600 });
   fs.renameSync(file + '.tmp', file);
 }
-/** Where this workspace is working now: one of the AWS engines, or azure. Files and progress are kept per space. */
-export const spaceOf = (ws) => (ws.cloud === 'azure' ? 'azure' : ws.engine);
-export const folderOf = (ws) => (ws.cloud === 'azure' ? `azure-${ws.azureGen}` : `${ws.engine}-${ws.gen}`);
+/** Where this workspace is working now: one of the AWS engines, azure or gcp. Files and progress are kept per space. */
+export const spaceOf = (ws) => (ws.cloud === 'aws' ? ws.engine : ws.cloud);
+/** The number that a reset counts up: both AWS engines share one, every other cloud has its own. */
+const GEN = { aws: 'gen', azure: 'azureGen', gcp: 'gcpGen' };
+export const folderOf = (ws) => `${spaceOf(ws)}-${ws[GEN[ws.cloud]]}`;
+const cloudOf = (space) => (Object.hasOwn(ENGINES, space) ? 'aws' : space);
 
 export function record(ws, project, command, code, as, engine = spaceOf(ws)) {
   ws.history.push({ at: new Date().toISOString(), engine, project, command, code, ...(as ? { as } : {}) });
@@ -44,10 +47,10 @@ export function record(ws, project, command, code, as, engine = spaceOf(ws)) {
 }
 /** A reset moves the workspace to a brand-new empty account instead of deleting things one by one. */
 export function resetWorkspace(ws) {
-  const space = spaceOf(ws), azure = space === 'azure';
+  const space = spaceOf(ws);
   fs.rmSync(path.join(ws.dir, folderOf(ws)), { recursive: true, force: true });
-  if (azure) ws.azureGen += 1; else ws.gen += 1;
-  ws.history = ws.history.filter((h) => (h.engine === 'azure') !== azure);
+  ws[GEN[ws.cloud]] += 1;
+  ws.history = ws.history.filter((h) => cloudOf(h.engine) !== ws.cloud);
   for (const k of Object.keys(ws.progress)) if (k.startsWith(space + ':')) delete ws.progress[k];
   saveWorkspace(ws);
 }
@@ -56,15 +59,18 @@ export function subscriptionId(ws) {
   const h = createHash('sha256').update(`azure:${ws.name}:${ws.azureGen}`).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
+/** Each workspace has its own made-up Google Cloud project, always with the same ID until it is reset. */
+export const projectId = (ws) => `cloudsim-${createHash('sha256').update(`gcp:${ws.name}:${ws.gcpGen}`).digest('hex').slice(0, 10)}`;
 export function accountId(ws) {
   if (ws.cloud === 'azure') return subscriptionId(ws);
+  if (ws.cloud === 'gcp') return projectId(ws);
   if (ws.name === 'main' && ws.gen === 0) return ENGINES[ws.engine].rootAccount;
   const h = createHash('sha256').update(`${ws.name}:${ws.gen}`).digest();
   return String(100000000000 + (h.readUIntBE(0, 6) % 899999999999));
 }
 
-export const PROJECT = /^(sandbox|lab([1-9]|1[0-2]))$/, AZURE_PROJECT = /^azure-(sandbox|lab[1-6])$/;
-export const projectIn = (space, project) => (space === 'azure' ? AZURE_PROJECT : PROJECT).test(project || '');
+export const PROJECT = /^(sandbox|lab([1-9]|1[0-2]))$/, AZURE_PROJECT = /^azure-(sandbox|lab[1-6])$/, GCP_PROJECT = /^gcp-(sandbox|lab[1-6])$/;
+export const projectIn = (space, project) => ({ azure: AZURE_PROJECT, gcp: GCP_PROJECT }[space] || PROJECT).test(project || '');
 export function projectDir(ws, project) {
   if (!projectIn(spaceOf(ws), project)) throw new UserError('Unknown project.');
   const dir = path.join(ws.dir, folderOf(ws), project);
@@ -96,7 +102,7 @@ export async function credentials(ws) {
 
 const health = {};
 export async function engineHealth(name) {
-  const e = name === 'azure' ? AZURE : ENGINES[name], hit = health[name];
+  const e = { azure: AZURE, gcp: GCP }[name] || ENGINES[name], hit = health[name];
   if (hit && Date.now() - hit.at < 2500) return hit.value;
   let value = { up: false };
   try {
