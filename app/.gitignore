@@ -1,0 +1,9 @@
+node_modules/
+.data/
+.env
+# Written by install.sh
+Caddyfile
+certs/
+.install-state
+*.tar.gz
+docker-compose.tls-no-http.yml

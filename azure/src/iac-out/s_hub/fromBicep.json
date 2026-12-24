@@ -1,0 +1,115 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "_generator": {
+      "name": "bicep",
+      "version": "0.50.24.23643",
+      "templateHash": "13295555684768873947"
+    }
+  },
+  "parameters": {
+    "location": {
+      "type": "string",
+      "defaultValue": "[resourceGroup().location]"
+    }
+  },
+  "resources": [
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "vnet-iac-spoke-a",
+      "location": "[parameters('location')]",
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.61.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "snet-app",
+            "properties": {
+              "addressPrefix": "10.61.1.0/24"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualNetworks",
+      "apiVersion": "2024-05-01",
+      "name": "vnet-iac-spoke-b",
+      "location": "[parameters('location')]",
+      "properties": {
+        "addressSpace": {
+          "addressPrefixes": [
+            "10.62.0.0/16"
+          ]
+        },
+        "subnets": [
+          {
+            "name": "snet-app",
+            "properties": {
+              "addressPrefix": "10.62.1.0/24"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualWans",
+      "apiVersion": "2024-05-01",
+      "name": "vwan-iac",
+      "location": "[parameters('location')]",
+      "properties": {
+        "type": "Standard"
+      }
+    },
+    {
+      "type": "Microsoft.Network/virtualHubs",
+      "apiVersion": "2024-05-01",
+      "name": "vhub-iac",
+      "location": "[parameters('location')]",
+      "properties": {
+        "addressPrefix": "10.60.0.0/23",
+        "sku": "Standard",
+        "virtualWan": {
+          "id": "[resourceId('Microsoft.Network/virtualWans', 'vwan-iac')]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualWans', 'vwan-iac')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Network/virtualHubs/hubVirtualNetworkConnections",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', 'vhub-iac', 'conn-spoke-a')]",
+      "properties": {
+        "remoteVirtualNetwork": {
+          "id": "[resourceId('Microsoft.Network/virtualNetworks', 'vnet-iac-spoke-a')]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualHubs', 'vhub-iac')]",
+        "[resourceId('Microsoft.Network/virtualNetworks', 'vnet-iac-spoke-a')]"
+      ]
+    },
+    {
+      "type": "Microsoft.Network/virtualHubs/hubVirtualNetworkConnections",
+      "apiVersion": "2024-05-01",
+      "name": "[format('{0}/{1}', 'vhub-iac', 'conn-spoke-b')]",
+      "properties": {
+        "remoteVirtualNetwork": {
+          "id": "[resourceId('Microsoft.Network/virtualNetworks', 'vnet-iac-spoke-b')]"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Network/virtualHubs/hubVirtualNetworkConnections', 'vhub-iac', 'conn-spoke-a')]",
+        "[resourceId('Microsoft.Network/virtualHubs', 'vhub-iac')]",
+        "[resourceId('Microsoft.Network/virtualNetworks', 'vnet-iac-spoke-b')]"
+      ]
+    }
+  ]
+}

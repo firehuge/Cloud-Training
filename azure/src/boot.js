@@ -1,0 +1,16 @@
+/* ============ EVENTS AND BOOT ============ */
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.tagName==='FORM')return;const f=A[b.dataset.a];if(f){if(b.closest('.topo'))e.stopPropagation();f(b.dataset);}});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.closest&&e.target.closest('.topo [data-a]')){e.preventDefault();const b=e.target.closest('[data-a]');A[b.dataset.a](b.dataset);}});
+document.addEventListener('submit',e=>{e.preventDefault();const f=e.target;if(f.closest('#dlg')){if(!DLG)return closeDlg();const v=DLG.fields?vals(f,DLG.fields):{};const isF=!!DLG.fields,fn=DLG.onOk;const er=fn(v);if(er){$('#dlg .err').textContent=er;return;}closeDlg();if(isF)commit('Saved');return;}
+  const n=f.dataset.f;if(!n)return;const v=vals(f,FS[n]);U.f[n]={...U.f[n],...v};SUB[n](v,f);});
+document.addEventListener('change',e=>{const t=e.target;if(t.closest('#dlg')){dlgWhen();return;}
+  if(t.dataset.c){CH[t.dataset.c](t.dataset,t.value);return;}
+  if(t.id==='preset'){const v=t.value;const doIt=()=>{if(P.lab)P.lab=null;swap(v);save();render();toast('Loaded '+t.options[t.selectedIndex].text);};render();if(U.dirty||P.lab)ask('Switch environment?','This replaces the current environment'+(P.lab?' and ends the lab':'')+'. Use Export first if you want to keep it.','Switch',()=>{if(P.lab)P.lab=null;swap(v);save();render();toast('Environment loaded');});else doIt();return;}
+  if(t.id==='lt'){U.logt=t.value;logChange();return;}if(t.id==='lw'){U.logw=+t.value;logChange();return;}
+  if(t.id==='file'){const f=t.files[0];t.value='';if(!f)return;f.text().then(x=>{const old=S;let n;try{n=normalize(JSON.parse(x));S=n;Object.keys(V).forEach(k=>{if(k!=='iac'&&k!=='labs')V[k]();});genArm();genBicep();genTf();}catch(err){S=old;render();return toast('Import failed: '+(err instanceof SyntaxError?'the file is not valid JSON.':err.message),1);}if(P.lab)P.lab=null;S=old;swap('empty');S=n;U.dirty=true;save();go('overview');toast('Environment imported');});return;}
+  const pf=t.closest('form[data-f]');if(pf){const n=pf.dataset.f;U.f[n]={...U.f[n],...vals(pf,FS[n])};if(n==='traffic'&&t.tagName==='SELECT')render();if(n==='st'&&t.name==='acct'){const c=get('storage',t.value).containers[0];U.f.st.ct=c?c.name:'';U.f.st.blob=c&&c.blobs[0]?c.blobs[0].name:'';render();}}});
+let lqT;document.addEventListener('input',e=>{const t=e.target;if(t.id==='lq'){U.logq=t.value;drawLogs();clearTimeout(lqT);lqT=setTimeout(logChange,450);}if(t.id==='edt'&&U.ed)U.ed.txt=t.value;const pf=t.closest&&t.closest('form[data-f]');if(pf&&t.tagName!=='SELECT'&&t.name){const n=pf.dataset.f;U.f[n]={...U.f[n],[t.name]:t.value};}});
+document.addEventListener('toggle',e=>{const t=e.target;if(t.classList&&t.classList.contains('ban'))U.ban[U.view]=!t.open;if(t.dataset&&t.dataset.l){t.open?U.open.add(t.dataset.l):U.open.delete(t.dataset.l);}},true);
+$('#dlg').addEventListener('close',()=>{if(!$('#dlg').open)DLG=null;});
+(function boot(){let ok=false;try{const r=JSON.parse(localStorage.getItem(LS)||'null');if(r&&r.S){S=normalize(r.S);if(r.P&&r.P.done){P.done=r.P.done;if(r.P.lab&&LABS.some(l=>l.id===r.P.lab.id))P.lab=r.P.lab;}U.dirty=true;render();ok=true;}}catch(e){P.lab=null;}
+  if(!ok){load('full');U.dirty=false;save();render();}})();

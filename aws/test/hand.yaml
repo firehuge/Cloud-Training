@@ -1,0 +1,58 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Parameters:
+  VpcCidr: { Type: String, Default: 10.0.0.0/16 }
+Resources:
+  # a comment
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: !Ref VpcCidr
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-vpc" }]
+  Igw: { Type: AWS::EC2::InternetGateway }
+  Att:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Vpc, InternetGatewayId: !Ref Igw }
+  Sub:
+    Type: AWS::EC2::Subnet
+    Properties:
+      VpcId: !Ref Vpc
+      CidrBlock: 10.0.1.0/24
+      AvailabilityZone: !Select [0, !GetAZs ""]
+      MapPublicIpOnLaunch: true
+  Rt: { Type: "AWS::EC2::RouteTable", Properties: { VpcId: !Ref Vpc } }
+  Def:
+    Type: AWS::EC2::Route
+    DependsOn: Att
+    Properties:
+      RouteTableId: !Ref Rt
+      DestinationCidrBlock: 0.0.0.0/0
+      GatewayId:
+        Ref: Igw
+  Assoc:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties:
+      SubnetId: !Ref Sub
+      RouteTableId: !Ref Rt
+  Sg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: web
+      VpcId: !Ref Vpc
+      SecurityGroupIngress:
+      - IpProtocol: tcp
+        FromPort: 80
+        ToPort: 80
+        CidrIp: 0.0.0.0/0
+  Web:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: ami-12345678
+      InstanceType: t3.micro
+      SubnetId: !Ref Sub
+      SecurityGroupIds:
+        - !GetAtt Sg.GroupId
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          dnf install -y httpd
+          systemctl enable --now httpd

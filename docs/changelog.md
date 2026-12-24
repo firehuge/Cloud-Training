@@ -1,0 +1,44 @@
+# Changelog
+
+## v1.0 (2026-12-23): initial release of the four offline HTML simulators
+
+- **AWS** (`aws/aws-simulator.html`): VPC, subnets, route tables, IGW/NAT, Security Groups, NACLs, Transit Gateway, EC2, ALB with target groups and health checks, Lambda, S3, IAM, traffic simulator, filterable CloudWatch / flow / access logs, 6 guided labs, CloudFormation and Terraform export/import. 86/86 browser checks, 92 engine/template checks; cfn-lint and terraform validate passed.
+- **Azure** (`azure/azure-simulator.html`): VNets, subnets, route tables, NAT Gateway, NSGs, peering, Virtual WAN hub, VMs, Application Gateway with probes, Functions, Blob Storage, managed identities, RBAC, logs, traffic simulator, 6 guided labs, Bicep, ARM, and Terraform export. 172/172 browser checks; Bicep compiler and terraform validate passed for 9 test sets.
+- **GCP** (`gcp/gcp-simulator.html`): VPC networks, subnets, routes, Cloud NAT, firewall rules, NCC, Compute Engine, load balancing with backend health, Cloud Functions, Cloud Storage, IAM, Logging, traffic simulator, 6 guided labs, Terraform and gcloud export. 107/107 browser checks; terraform validate and gcloud validation passed.
+- **OCI** (`oci/oci-simulator.html`): VCNs, subnets, route tables, gateways, Security Lists, NSGs, DRG, compute, Load Balancer with backend health, Functions, Object Storage, Autonomous Database, IAM, Logging, traffic simulator, 6 guided labs, Resource Manager Terraform and oci CLI export. 136/136 browser checks; terraform validate (11 environments) and oci CLI validation passed.
+- Added source parts, tests, preview screenshots, per-cloud READMEs, and project docs.
+
+### Planned
+- **v1.1:** CIDR/subnet calculator, IP overlap checks, ENI/NIC controls, reference architectures, teaching notes, visual polish.
+- **Phase 2:** interactive "Cloud Packet Tracer" app with real AWS CLI and Terraform labs against simulated accounts.
+
+## v1.1 (2026-12-23)
+Upgraded all four offline HTML simulators (`aws/`, `azure/`, `gcp/`, `oci/`) with end-to-end web testing, networking guardrails, and repo-relative build/test paths:
+- **Simulated Web Browser + DNS + WAF/Firewall:** Route 53 / Azure DNS / Cloud DNS / OCI DNS zones & records, WAF/Firewall rules, and a built-in mini-browser (`https://app.company.local/`) rendering live backend webpages with round-robin refresh and realistic error pages (`ERR_NAME_NOT_RESOLVED`, `403`, `429`, `ERR_CONNECTION_TIMED_OUT`, `502`/`503`) pointing to the exact failing hop.
+- **CIDR & Subnet Calculator + IP Overlap Detection:** Subnet math with cloud-specific reserved IPs (AWS 5, Azure 5, GCP 4, OCI 3), 1-click subnet creation, and CIDR overlap blocking across TGW / Virtual WAN Hub / NCC / VPC Peering / DRG attachments.
+- **Explicit ENI / NIC / VNIC controls** and **3 Reference Architectures** per cloud with teaching notes.
+- **Verification:** 1,137 total automated checks passing (AWS 380/380, Azure 354/354, GCP 183/183, OCI 220/220), zero external network requests, and updated IaC validations (Terraform, CloudFormation, Bicep/ARM, gcloud, OCI CLI).
+
+## Phase 2 — Cloud Packet Tracer App (2026-12-24)
+Added the Dockerized interactive **Cloud Packet Tracer** web app in `app/`:
+- Runs real `terraform` (`init`/`plan`/`apply`/`destroy`) and `aws` CLI commands against two switchable local simulated AWS engines: **LocalStack 4.14.0** (pinned because `latest` requires an account token; runs real Lambda) and **Moto 5.2.7** (adds ELBv2/ALB support).
+- Live SVG topology canvas, hop-by-hop packet and web page tracer, CloudWatch log viewer, CIDR calculator, optional `APP_PASSWORD` protection, and **7 auto-verified labs** (including Lab 6 drift/destroy and Lab 7 DNS → ALB → web server fault troubleshooting).
+- Includes `deploy-ubuntu.sh` for single-command Ubuntu deployment on port `8088`.
+- **Verification:** 348/348 automated tests passing (14 unit, 232 API across both engines, 61 LocalStack/Lambda, 41 headless Chrome UI).
+
+## v1.2 (2026-12-24)
+Upgraded all four offline HTML simulators (`aws/`, `azure/`, `gcp/`, `oci/`) to mid-level/semi-senior cert-aligned training depth:
+- **25 Cert-Aligned Scenarios + Blank Playground per cloud:** Filterable scenario library with outage/ticket stories, hints, and live self-checking objectives tagged to AWS CLF-C02/SAA-C03/SOA-C03, Azure AZ-900/AZ-104/AZ-700, GCP Cloud Digital Leader/ACE, and OCI Foundations/Architect Associate topics.
+- **Native Console Log Filter Syntax:** Real query parsers with clickable cheat sheets and syntax-error feedback (AWS CloudWatch filter patterns, Azure KQL, GCP Cloud Logging, OCI Logging Search).
+- **TLS Certificates on HTTPS 443 Listeners:** AWS ACM, Azure Key Vault Certificates, GCP Certificate Manager, and OCI Certificates with browser padlock inspection and realistic `ERR_CERT_DATE_INVALID`, `ERR_CERT_COMMON_NAME_INVALID`, and `ERR_SSL_PROTOCOL_ERROR` errors.
+- **Verification:** 2,806 total automated browser/engine/scenario checks passing with 0 console errors and 0 external network requests (AWS 1,054/1,054, Azure 1,156/1,156, GCP 279/279, OCI 317/317), plus Terraform, CloudFormation, Bicep/ARM, and OCI CLI validations.
+
+## Phase 2 — Cloud Simulator v2.0 (2026-12-24)
+Rebranded from Cloud Packet Tracer to **Cloud Simulator** and expanded `app/` into a complete cert-and-hands-on training platform:
+- **Cert Prep Center:** 68 original scenario questions (34 CLF-C02, 34 SAA-C03) with explanations for every option, domain/topic filters, 20-question timed mock exam, per-domain readiness scores, study notes, and deep links to hands-on labs.
+- **Cross-Cloud Translator:** 35 cloud services mapped side-by-side across AWS, Azure, GCP, and OCI with CLI commands and Terraform resources.
+- **IAM Policy Evaluator & "Run as":** Evaluates Allow / Explicit Deny / Implicit Deny with the exact deciding policy statement, supports draft policy testing, and enforces IAM on "Run as" CLI commands and packet traces.
+- **Expanded AWS Services & Browser TLS/WAF:** Added VPC Endpoints, VPC Peering, RDS, DynamoDB, SQS, SNS, ACM TLS certificates, and WAF (`ERR_CERT_DATE_INVALID`, `ERR_CERT_COMMON_NAME_INVALID`, `403 WAF Blocked`, and green padlock).
+- **Labs 8–12 (12 total auto-verified labs):** Private S3 VPC Endpoint + IAM least privilege, Three-tier Web -> RDS/DynamoDB SG chaining, Event-driven SQS -> Lambda + DLQ, Multi-VPC Peering & CIDR overlap, and Senior Production Outage Capstone (DNS + TLS + WAF + ALB + SG + routes).
+- **Progress Dashboard + Workspace Export/Import** (JSON or ZIP).
+- **Verification:** 26/26 unit, 94/94 headless Chrome UI (0 console errors, 0 external requests), 223/223 LocalStack 4.14.0 API (with real Lambda execution), all Moto 5.2.7 labs/checks passing, and 93/93 post-deploy checks after `deploy-ubuntu.sh --here`.

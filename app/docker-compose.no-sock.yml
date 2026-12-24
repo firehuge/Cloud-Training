@@ -1,0 +1,14 @@
+# Optional override for servers where InfoSec does not allow mounting /var/run/docker.sock.
+# Use it after the other compose files, for example:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml up -d
+#
+# or run: ./install.sh --no-docker-sock
+#
+# LocalStack uses the Docker socket only to start one container per Lambda function.
+# Without it, Lambda functions on LocalStack can be created but not run.
+# Every other LocalStack service, and all of Moto (including labs 7, 9 and 12), works as before.
+
+services:
+  localstack:
+    volumes: !override []

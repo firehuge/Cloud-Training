@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AWS Training Simulator</title>
+<link rel="icon" href="data:,">
+<style>/*CSS*/</style>
+</head>
+<body>
+<header id="top">
+<div class="brand"><i><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8l8-4 8 4-8 4zM4 12l8 4 8-4M4 16l8 4 8-4"/></svg></i><span>AWS Training Simulator</span></div>
+<select id="preset" data-c="preset" aria-label="Environment preset"></select>
+<button class="b opt" data-a="reset" title="Reload this environment from its starting point">Reset</button>
+<button class="b opt" data-a="exportState">Export</button>
+<button class="b opt" data-a="importState">Import</button>
+<input type="file" id="file" accept=".json,application/json" hidden>
+<button class="b web" data-a="nav" data-x="browser" title="Open a simulated web browser">Web browser</button>
+<button class="b p" data-a="opensim">Simulate traffic</button>
+</header>
+<nav id="side" aria-label="Services"></nav>
+<main id="main"></main>
+<aside id="drawer" aria-label="Details"></aside>
+<div id="ov"></div>
+<div id="toast" aria-live="polite"></div>
+<noscript>This simulator needs JavaScript turned on.</noscript>
+<script>/*JS*/</script>
+</body>
+</html>

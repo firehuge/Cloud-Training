@@ -1,0 +1,9 @@
+# Providers come only from the copies inside the image. Anything else fails at "terraform init",
+# which also keeps provider plugins that could run commands on the server out of reach.
+disable_checkpoint = true
+
+provider_installation {
+  filesystem_mirror {
+    path = "/opt/terraform-providers"
+  }
+}

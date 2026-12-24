@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:">
+<title>GCP Training Simulator</title>
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<header>
+ <button class="b" id="menu" data-a="menu" aria-label="Open navigation">Menu</button>
+ <div class="brand"><svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2l8.7 5v10L12 22l-8.7-5V7z" fill="#22334d" stroke="#4285F4" stroke-width="1.6"/><circle cx="8.5" cy="10" r="1.8" fill="#EA4335"/><circle cx="15.5" cy="10" r="1.8" fill="#FBBC04"/><circle cx="12" cy="15.5" r="1.8" fill="#34A853"/></svg><span>GCP Training Simulator</span></div>
+ <select id="preset" aria-label="Environment preset"></select>
+ <button class="b" data-a="exportState">Export</button>
+ <button class="b" data-a="importState">Import</button>
+ <button class="b" data-a="reset">Reset</button>
+ <button class="b" data-a="browser">Web Browser</button>
+ <button class="b p" data-a="quickSim">Simulate Traffic</button>
+ <input type="file" id="file" accept=".json,application/json" hidden>
+</header>
+<nav id="nav" aria-label="Services"></nav>
+<main id="main" tabindex="-1"></main>
+<dialog id="dlg"></dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+<script>
+/*JS*/
+</script>
+</body>
+</html>

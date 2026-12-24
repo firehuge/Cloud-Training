@@ -1,0 +1,9 @@
+node_modules/
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+.DS_Store
+Thumbs.db
+*.log
+tools/

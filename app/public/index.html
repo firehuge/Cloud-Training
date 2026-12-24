@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cloud Simulator</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315202c'/%3E%3Cpath d='M7 16h12' stroke='%23f5a13b' stroke-width='3'/%3E%3Ccircle cx='23' cy='16' r='4' fill='%2343c6db'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16h16"/><circle cx="24" cy="16" r="5"/></svg><b>Cloud Simulator</b></div>
+  <nav id="views" aria-label="Views">
+    <button data-view="build">Canvas</button><button data-view="terraform">Terraform</button><button data-view="cli">AWS CLI</button><button data-view="iam">IAM</button><button data-view="logs">CloudWatch</button><button data-view="cidr">Subnets</button><button data-view="cert">Cert Prep</button><button data-view="progress">Progress</button>
+  </nav>
+  <div class="env">
+    <label class="engine" title="Two free AWS simulators. Each has its own separate account."><i id="engineDot" class="dot"></i><span class="sr">Simulator</span><select id="engine"></select></label>
+    <button id="wsButton" class="ghost" title="Your sandbox"></button>
+  </div>
+</header>
+<div id="banner" class="banner" hidden></div>
+<main id="app" data-view="build">
+  <aside class="side">
+    <div class="tabs" role="tablist"><button data-side="labs" role="tab">Labs</button><button data-side="palette" role="tab">Add resources</button></div>
+    <div id="labs" class="scroll"></div>
+    <div id="palette" class="scroll" hidden></div>
+  </aside>
+  <section class="work">
+    <form id="traceBar" class="trace">
+      <label>From <select id="traceFrom"></select></label>
+      <input id="traceTo" type="text" placeholder="http://www.shop.example/ or an IP address" aria-label="Address to open" autocomplete="off" spellcheck="false">
+      <select id="traceProto" aria-label="Protocol"><option value="web">Web page</option><option value="tcp">TCP port</option><option value="udp">UDP port</option><option value="icmp">Ping</option></select>
+      <input id="tracePort" type="number" min="1" max="65535" value="22" aria-label="Port" hidden>
+      <button class="primary">Send packet</button>
+    </form>
+    <div class="split">
+      <section id="editorPane" class="editor">
+        <div class="filebar"><div id="files" class="files"></div></div>
+        <div class="code"><pre id="gutter" aria-hidden="true"></pre><div class="codeScroll"><pre id="hl" aria-hidden="true"></pre><textarea id="code" spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="File contents"></textarea></div></div>
+        <div class="tfbar" id="tfbar"></div>
+      </section>
+      <section id="canvasPane" class="canvas">
+        <svg id="canvas" role="group" aria-label="Your cloud network"></svg>
+        <div id="empty" class="empty" hidden></div>
+        <div class="canvasTools"><label><input type="checkbox" id="showDefault"> Default VPC</label><button id="fit" class="ghost">Fit</button><button id="refresh" class="ghost">Refresh</button></div>
+      </section>
+      <section id="cliView" class="page scroll"></section>
+      <section id="logsView" class="page"></section>
+      <section id="cidrView" class="page scroll"></section>
+      <section id="iamView" class="page scroll"></section>
+      <section id="certView" class="page scroll"></section>
+      <section id="progressView" class="page scroll"></section>
+      <aside id="drawer" class="drawer" hidden></aside>
+    </div>
+    <section id="console" class="console">
+      <div class="conbar"><b>Console</b><span id="conProject"></span><label class="runas" id="runAsBox" title="Send AWS CLI commands with the permissions of this role or user">Run as <select id="runAs"><option value="">Admin</option></select></label><span class="grow"></span><button id="stopBtn" class="ghost" hidden>Stop</button><button id="clearBtn" class="ghost">Clear</button><button id="tallBtn" class="ghost">Taller</button></div>
+      <div id="out" class="out" tabindex="0" role="log" aria-label="Command output"></div>
+      <form id="prompt"><span aria-hidden="true">$</span><input id="cmd" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" aria-label="Command" placeholder="aws ec2 describe-vpcs"><button class="ghost">Run</button></form>
+    </section>
+  </section>
+</main>
+<dialog id="dialog"></dialog>
+<div id="toast" role="status" hidden></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

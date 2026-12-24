@@ -1,0 +1,245 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFile } from 'node:child_process';
+import { timingSafeEqual, createHash } from 'node:crypto';
+import express from 'express';
+import { zipSync, strToU8 } from 'fflate';
+import { ListObjectVersionsCommand } from '@aws-sdk/client-s3';
+import { ROOT, PORT, HOST, ENGINES, AWS_BIN, TF_BIN, APP_PASSWORD, DATA_DIR } from './config.js';
+import { UserError, getWorkspace, saveWorkspace, resetWorkspace, accountId, projectDir, engineHealth } from './workspaces.js';
+import { runLine, stop, listFiles, checkFile, tfState, shellQuote, ensureData, writeOverride } from './runner.js';
+import { readTopology, clients, getObjectText, filterLogs, writeFlowLogs } from './topology.js';
+import { compilePattern, PatternError } from './logpattern.js';
+import { startGateways } from './gateway.js';
+import { demoTopology } from './demo.js';
+import { trace } from './trace.js';
+import { CREATORS, act } from './create.js';
+import { LABS, render } from './labs.js';
+import { decide } from './iam-eval.js';
+import * as exam from './exam.js';
+import { exportWorkspace, exportZip, importWorkspace } from './portable.js';
+
+const app = express();
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+  res.set({ 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Content-Security-Policy': "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'" });
+  if (!APP_PASSWORD || req.path === '/healthz') return next();
+  const hash = (s) => createHash('sha256').update(s).digest();
+  const given = Buffer.from((req.get('authorization') || '').replace(/^Basic /, ''), 'base64').toString().split(':').slice(1).join(':');
+  if (timingSafeEqual(hash(given), hash(APP_PASSWORD))) return next();
+  res.set('WWW-Authenticate', 'Basic realm="Cloud Simulator"').status(401).send('Password required.');
+});
+app.get('/healthz', (_req, res) => res.json({ ok: true }));
+app.use(express.static(path.join(ROOT, 'public')));
+app.use('/api/workspace/import', express.json({ limit: '6mb' }));
+app.use(express.json({ limit: '1mb' }));
+
+const api = express.Router();
+app.use('/api', api);
+const tool = (bin, args, re) => new Promise((r) => execFile(bin, args, { timeout: 20_000 }, (_e, out = '') => r(re.exec(out)?.[1] || null)));
+const tools = Promise.all([tool(AWS_BIN, ['--version'], /aws-cli\/(\S+)/), tool(TF_BIN, ['version'], /Terraform v(\S+)/)]).then(([aws, terraform]) => ({ aws, terraform }));
+
+api.get('/health', async (_req, res) => {
+  const engines = {};
+  await Promise.all(Object.entries(ENGINES).map(async ([k, e]) => { engines[k] = { label: e.label, alb: e.alb, rds: e.rds, waf: e.waf, lambdaRuns: e.lambdaRuns, ...(await engineHealth(k)) }; }));
+  res.json({ engines, tools: await tools });
+});
+// The custom header doubles as cross-site request protection: other websites cannot send it.
+api.use((req, _res, next) => { req.ws = getWorkspace(req.get('x-workspace')); next(); });
+
+const info = (ws) => ({ name: ws.name, engine: ws.engine, account: accountId(ws), progress: Object.fromEntries(Object.entries(ws.progress).filter(([k]) => k.startsWith(ws.engine + ':')).map(([k, v]) => [k.slice(ws.engine.length + 1), v])) });
+api.get('/workspace', (req, res) => res.json(info(req.ws)));
+api.post('/workspace/engine', (req, res) => {
+  if (!Object.hasOwn(ENGINES, req.body.engine)) throw new UserError('Unknown engine.');
+  req.ws.engine = req.body.engine; saveWorkspace(req.ws); res.json(info(req.ws));
+});
+api.post('/workspace/reset', (req, res) => { resetWorkspace(req.ws); topo.delete(req.ws.name); res.json(info(req.ws)); });
+
+api.get('/workspace/export', (req, res) => {
+  const zip = req.query.type === 'zip', name = `cloud-simulator-${req.ws.name}-${new Date().toISOString().slice(0, 10)}.${zip ? 'zip' : 'json'}`;
+  res.set('Content-Disposition', `attachment; filename="${name}"`);
+  if (zip) res.type('application/zip').send(exportZip(req.ws)); else res.type('application/json').send(JSON.stringify(exportWorkspace(req.ws), null, 2));
+});
+api.post('/workspace/import', (req, res) => { const done = importWorkspace(req.ws, req.body); topo.delete(req.ws.name); res.json({ ...done, ...info(req.ws) }); });
+
+// ---------- progress and exam practice ----------
+api.get('/progress', (req, res) => {
+  const ws = req.ws;
+  const labs = LABS.map((l) => {
+    const by = Object.fromEntries(Object.keys(ENGINES).map((e) => [e, l.steps.filter((s) => ws.progress[`${e}:${l.id}.${s.id}`]).length]));
+    const best = Math.max(...Object.values(by)); return { id: l.id, title: l.title, minutes: l.minutes, engine: l.engine || null, total: l.steps.length, best, by, done: best === l.steps.length };
+  });
+  res.json({ labs, completed: labs.filter((l) => l.done).length, exam: exam.summary(ws), recent: ws.history.slice(-12).reverse() });
+});
+api.get('/exam', (req, res) => res.json(exam.summary(req.ws)));
+api.post('/exam/answer', (req, res) => res.json(exam.answer(req.ws, req.body)));
+api.post('/exam/mock', (req, res) => res.json(exam.mock(req.ws, req.body)));
+api.delete('/exam', (req, res) => res.json(exam.clear(req.ws)));
+
+// ---------- topology ----------
+const topo = new Map();
+async function topology(ws, fresh = false) {
+  const key = `${ws.engine}:${accountId(ws)}`, hit = topo.get(ws.name);
+  if (!fresh && hit?.key === key && Date.now() - hit.at < 1500) return hit.value;
+  const up = (await engineHealth(ws.engine)).up;
+  const value = up ? readTopology(ws) : Promise.resolve(demoTopology(ws.engine));
+  topo.set(ws.name, { key, at: Date.now(), value });
+  value.catch(() => topo.delete(ws.name));
+  return value;
+}
+api.get('/topology', async (req, res) => res.json(await topology(req.ws, req.query.fresh === '1')));
+
+const traced = new Set();
+api.post('/trace', async (req, res) => {
+  const { from, to, protocol, port, project, at } = req.body, t = await topology(req.ws, true);
+  const r = trace(t, { from, to, protocol: ['tcp', 'udp', 'icmp'].includes(protocol) ? protocol : 'tcp', port, at: Number.isNaN(Date.parse(at)) ? undefined : new Date(at).toISOString() });
+  if (r.page?.s3) {
+    const { text, type } = await getObjectText(req.ws, r.page.s3.bucket, r.page.s3.key);
+    r.page.html = /html/.test(type) || /\.html?$/.test(r.page.s3.key) ? text : `<pre>${text.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</pre>`;
+  }
+  if (project) traced.add(`${accountId(req.ws)}:${project}`);
+  if (!t.demo) await writeFlowLogs(req.ws, t.account, r.flows).catch((e) => { r.logError = e.name; });
+  res.json(r);
+});
+
+// ---------- IAM ----------
+const checked = new Map();
+api.get('/iam', async (req, res) => {
+  const t = await topology(req.ws, req.query.fresh === '1');
+  const resources = [...t.buckets.flatMap((b) => [`arn:aws:s3:::${b.name}`, `arn:aws:s3:::${b.name}/*`, ...b.objects.slice(0, 5).map((o) => `arn:aws:s3:::${b.name}/${o.key}`)]), ...[t.tables, t.queues, t.topics, t.lambdas, t.roles].flatMap((l) => l.map((x) => x.arn)), ...t.instances.map((i) => `arn:aws:ec2:us-east-1:${t.account}:instance/${i.id}`), '*'];
+  res.json({ principals: t.principals.map((p) => ({ ...p, usedBy: t.instances.filter((i) => i.role === p.id).map((i) => i.name) })), resources });
+});
+api.post('/iam/evaluate', async (req, res) => {
+  const { principal, action, resource, context, draft, project } = req.body, t = await topology(req.ws), p = t.principals.find((x) => x.id === principal);
+  if (!p) throw new UserError('Pick a role or user first. If the list is empty, apply lab 4 or lab 8.');
+  if (!/^[a-z0-9-]+:[A-Za-z]+$/.test(action || '')) throw new UserError('Write the action as service:Action, for example s3:GetObject.');
+  if (resource !== '*' && !/^arn:aws[\w-]*:[\w-]+:[\w-]*:\d*:.+/.test(resource || '')) throw new UserError('Write the resource as a full ARN, or * for all.');
+  const ctx = Object.fromEntries(Object.entries(context && typeof context === 'object' ? context : {}).filter(([k, v]) => /^[\w-]+:[\w/.-]+$/.test(k) && ['string', 'number', 'boolean'].includes(typeof v)).map(([k, v]) => [k, String(v)]));
+  let who = p;
+  if (String(draft || '').trim()) {
+    let doc; try { doc = JSON.parse(draft); } catch (e) { throw new UserError(`The draft policy is not valid JSON: ${e.message}`); }
+    if (!doc?.Statement) throw new UserError('A policy needs a Statement.');
+    who = { ...p, policies: [...p.policies, { name: 'your draft', type: 'Draft, not saved', doc }] };
+  }
+  const r = decide(t, { principal: who, action, resource, context: ctx });
+  if (project) { const k = `${accountId(req.ws)}:${project}`; checked.set(k, new Set([...(checked.get(k) || []), action.toLowerCase()])); }
+  res.json(r);
+});
+
+// ---------- streaming commands ----------
+/** Plain text output as it happens. The last line starts with \x1e and carries the result as JSON. */
+function stream(res, work) {
+  res.set({ 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no' });
+  const emit = (s) => { if (s && !res.writableEnded && !res.destroyed) res.write(s); };
+  // The command keeps going if the browser tab closes, so Terraform never loses its state half way.
+  return work(emit).then((r) => ({ code: 0, ...r }), (e) => { if (!(e instanceof UserError)) console.error(e); emit((e instanceof UserError ? e.message : 'Something went wrong on the server.') + '\n'); return { code: 1 }; })
+    .then((r) => { if (!res.destroyed) res.end('\x1e' + JSON.stringify(r)); });
+}
+api.post('/run', (req, res) => stream(res, async (emit) => {
+  const line = String(req.body.line || '').trim();
+  if (!line || line.length > 20_000) throw new UserError('Type a command first.');
+  let as = null;
+  if (req.body.as) {
+    const t = await topology(req.ws, true), principal = (t.principals || []).find((p) => p.id === req.body.as);
+    if (!principal) throw new UserError('That role or user no longer exists. Pick another identity under "Run as".');
+    as = { t, principal };
+  }
+  const code = await runLine(req.ws, req.body.project, line, emit, as);
+  topo.delete(req.ws.name);
+  return { code };
+}));
+api.post('/stop', (req, res) => res.json({ stopped: stop(req.ws, req.body.project) }));
+
+/** Runs one AWS CLI command for the palette, showing it in the console and handing back its JSON. */
+const awsStep = (ws, project, emit) => async (args) => {
+  const line = 'aws ' + args.map(shellQuote).join(' ');
+  emit(`$ ${line}\n`);
+  let out = '';
+  const code = await runLine(ws, project, line, (d) => { out += d; emit(d); });
+  if (code) throw new UserError('That step failed, so the remaining steps were skipped.');
+  try { return out.trim() ? JSON.parse(out) : {}; } catch { return {}; }
+};
+api.post('/create', (req, res) => stream(res, async (emit) => {
+  const { type, params = {}, project } = req.body;
+  if (!Object.hasOwn(CREATORS, type)) throw new UserError('Unknown resource type.');
+  const t = await topology(req.ws, true); if (t.demo) throw new UserError('The simulated AWS engine is not running, so nothing can be created.', 503);
+  const folder = projectDir(req.ws, project);
+  const dir = {
+    zip: (file, name, text) => fs.writeFileSync(path.join(folder, file), zipSync({ [name]: strToU8(text) })),
+    write: (file, text) => { checkFile(file, text); fs.writeFileSync(path.join(folder, file), text); },
+  };
+  try { return { id: await CREATORS[type]({ aws: awsStep(req.ws, project, emit), p: params, t, dir }) }; } finally { topo.delete(req.ws.name); }
+}));
+api.post('/act', (req, res) => stream(res, async (emit) => {
+  const t = await topology(req.ws, true);
+  if (t.demo) throw new UserError('The simulated AWS engine is not running.', 503);
+  try { await act({ aws: awsStep(req.ws, req.body.project, emit), t }, { id: String(req.body.id), verb: req.body.verb }); return {}; } finally { topo.delete(req.ws.name); }
+}));
+
+// ---------- project files ----------
+api.get('/projects/:p/files', (req, res) => { const dir = projectDir(req.ws, req.params.p); res.json({ files: listFiles(dir), override: writeOverride(dir, ENGINES[req.ws.engine].url) }); });
+api.put('/projects/:p/files/:name', (req, res) => {
+  checkFile(req.params.name, req.body.content);
+  const dir = projectDir(req.ws, req.params.p);
+  if (listFiles(dir).length >= 30 && !fs.existsSync(path.join(dir, req.params.name))) throw new UserError('A project can hold up to 30 files.');
+  fs.writeFileSync(path.join(dir, req.params.name), req.body.content); res.json({ ok: true });
+});
+api.delete('/projects/:p/files/:name', (req, res) => { checkFile(req.params.name, ''); fs.rmSync(path.join(projectDir(req.ws, req.params.p), req.params.name), { force: true }); res.json({ ok: true }); });
+api.post('/projects/:p/restore', (req, res) => { projectDir(req.ws, req.params.p); fs.cpSync(path.join(ROOT, 'labs', req.params.p), projectDir(req.ws, req.params.p), { recursive: true }); freshen(req.ws, req.params.p, true); res.json({ ok: true }); });
+api.get('/projects/:p/state', (req, res) => res.json(tfState(projectDir(req.ws, req.params.p)).map(({ attributes, ...r }) => r)));
+
+// ---------- labs ----------
+const SAMPLE = [{ level: 'INFO', path: '/cart', status: 200, ms: 41 }, { level: 'INFO', path: '/checkout', status: 200, ms: 1830 }, { level: 'ERROR', path: '/checkout', status: 502, ms: 3004, msg: 'payment service timeout' }, { level: 'WARN', path: '/login', status: 401, ms: 65 }, { level: 'ERROR', path: '/cart', status: 500, ms: 12, msg: 'null cart id' }];
+/** CloudWatch rejects events older than 14 days, so the sample file gets current timestamps. */
+function freshen(ws, project, force = false) {
+  if (project !== 'lab5') return;
+  const f = path.join(projectDir(ws, project), 'events.json');
+  if (!force && fs.existsSync(f) && fs.readFileSync(f, 'utf8').trim() !== '[]') return;
+  const now = Date.now() - 60_000;
+  fs.writeFileSync(f, JSON.stringify(SAMPLE.map((m, i) => ({ timestamp: now + i * 1000, message: JSON.stringify(m) })), null, 2) + '\n');
+}
+const outputs = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'terraform.tfstate'), 'utf8')).outputs || {}; } catch { return {}; } };
+api.get('/labs', (req, res) => {
+  freshen(req.ws, 'lab5');
+  res.json(LABS.map((l) => render(l, accountId(req.ws), outputs(projectDir(req.ws, l.id)))));
+});
+api.post('/labs/:id/verify', async (req, res) => {
+  const lab = LABS.find((l) => l.id === req.params.id); if (!lab) throw new UserError('Unknown lab.', 404);
+  const t = await topology(req.ws, true); if (t.demo) throw new UserError('The simulated AWS engine is not running, so there is nothing to check.', 503);
+  const ws = req.ws, key = (s) => `${ws.engine}:${lab.id}.${s}`;
+  const ctx = {
+    t, lab, history: ws.history, state: tfState(projectDir(ws, lab.id)), traced: traced.has(`${accountId(ws)}:${lab.id}`), checked: (a) => !!checked.get(`${accountId(ws)}:${lab.id}`)?.has(a.toLowerCase()), done: (s) => !!ws.progress[key(s)],
+    logs: (group) => filterLogs(ws, { group }).catch(() => []),
+    versions: async (Bucket, Key) => { try { return ((await (await clients(ws)).s3.send(new ListObjectVersionsCommand({ Bucket, Prefix: Key }))).Versions || []).length; } catch { return 0; } },
+  };
+  const steps = [];
+  for (const s of lab.steps) {
+    const r = await s.check(ctx);
+    // A finished step stays finished: the last step of lab 6 removes what the first one built.
+    if (r.ok) ws.progress[key(s.id)] = true;
+    steps.push({ id: s.id, ok: r.ok || ctx.done(s.id), detail: r.ok || !ctx.done(s.id) ? r.detail : 'Done earlier.' });
+  }
+  saveWorkspace(ws);
+  res.json({ steps, passed: steps.every((s) => s.ok) });
+});
+
+// ---------- logs ----------
+api.get('/logs', async (req, res) => {
+  const { group, pattern } = req.query;
+  let match; try { match = compilePattern(pattern); } catch (e) { if (e instanceof PatternError) throw new UserError(e.message); throw e; }
+  if (!(await engineHealth(req.ws.engine)).up) return res.json([]);
+  const events = await filterLogs(req.ws, { group: String(group), limit: 5000 }).catch((e) => { if (e.name === 'ResourceNotFoundException') throw new UserError('That log group no longer exists.', 404); throw e; });
+  res.json(events.filter((e) => match(e.message)).sort((a, b) => b.at - a.at).slice(0, 500));
+});
+
+app.use((err, _req, res, _next) => {
+  if (res.headersSent) return res.end();
+  const known = err instanceof UserError || err.type?.startsWith('entity.');
+  if (!known) console.error(err);
+  res.status(known ? err.status || 400 : 502).json({ error: known ? err.message : `The simulated AWS engine returned an error (${err.name || 'unknown'}).` });
+});
+
+ensureData();
+await startGateways();
+const server = app.listen(PORT, HOST, () => console.log(`Cloud Simulator on http://${HOST}:${PORT} (data in ${DATA_DIR})`));
+for (const sig of ['SIGTERM', 'SIGINT']) process.on(sig, () => { server.close(() => process.exit(0)); setTimeout(() => process.exit(0), 8000).unref(); });

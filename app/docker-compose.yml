@@ -1,0 +1,48 @@
+name: cloud-packet-tracer
+
+services:
+  # Simulated AWS, engine 1. 4.14.0 is the last release that starts without an account token:
+  # "latest" now exits with "No credentials were found". Do not change this to latest.
+  localstack:
+    image: localstack/localstack:4.14.0
+    restart: unless-stopped
+    ports:
+      # This port has no login, so by default only the server itself can reach it.
+      - "${LOCALSTACK_BIND:-127.0.0.1}:4566:4566"
+    environment:
+      SERVICES: ec2,s3,iam,lambda,logs,sts,route53,sqs,sns,dynamodb,acm,events,cloudwatch,kms,secretsmanager,ssm
+      MOTO_IAM_LOAD_MANAGED_POLICIES: "true"
+      DISABLE_EVENTS: "1"
+      LAMBDA_RUNTIME_ENVIRONMENT_TIMEOUT: "60"
+    volumes:
+      # LocalStack starts one container per Lambda function, which needs the Docker socket.
+      # Remove this line if you do not want that: only Lambda on LocalStack stops working.
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  # Simulated AWS, engine 2. Free, and it includes load balancers, which free LocalStack does not.
+  moto:
+    image: motoserver/moto:5.2.7
+    restart: unless-stopped
+    environment:
+      MOTO_IAM_LOAD_MANAGED_POLICIES: "true"
+      MOTO_ACM_VALIDATION_WAIT: "1"
+
+  web:
+    build: .
+    image: cloud-packet-tracer-web:2.0.0
+    restart: unless-stopped
+    ports:
+      - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8088}:8088"
+    environment:
+      LOCALSTACK_URL: http://localstack:4566
+      MOTO_URL: http://moto:5000
+      DEFAULT_ENGINE: ${DEFAULT_ENGINE:-localstack}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      TF_CONCURRENCY: ${TF_CONCURRENCY:-2}
+    volumes:
+      - packet-tracer-data:/data
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  packet-tracer-data:

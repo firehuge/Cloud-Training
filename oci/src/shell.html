@@ -1,0 +1,11 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: blob:"><title>OCI Simulator</title><style>/*CSS*/</style></head>
+<body>
+<header id="top"><button type="button" class="b sm" id="menu" data-act="nav">Menu</button><div class="brand"><i></i>OCI Simulator</div>
+<select id="preset" aria-label="Environment preset"><option value="" hidden>Lab environment</option><option value="full">Full Working Architecture</option><option value="broken">Broken Prod Troubleshooting</option><option value="empty">Empty Sandbox</option></select>
+<button type="button" class="b" data-act="export">Export</button><button type="button" class="b" data-act="import">Import</button><button type="button" class="b" data-act="reset">Reset</button><button type="button" class="b" data-act="browser">Web Browser</button><button type="button" class="b pri" data-act="quick">Simulate Traffic</button><input type="file" id="file" accept=".json,application/json" hidden></header>
+<nav id="nav" aria-label="Services"></nav>
+<main id="main"><div id="lab" hidden></div><div id="view"></div></main>
+<dialog id="dlg"></dialog><div id="toast" role="status" aria-live="polite"></div>
+<script>/*JS*/</script>
+</body></html>

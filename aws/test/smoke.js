@@ -1,0 +1,5 @@
+
+const {chromium}=require('playwright-core');const OUT=require('path').join(require('os').tmpdir(),'aws-sim-shots')+'/';require('fs').mkdirSync(OUT,{recursive:true});(async()=>{const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--no-sandbox']});const p=await b.newPage({viewport:{width:1280,height:800}});const errs=[];p.on('pageerror',e=>errs.push('PAGE '+(e.stack||e)));p.on('console',m=>m.type()==='error'&&errs.push('CON '+m.text()));
+await p.goto(require('url').pathToFileURL(require('path').join(__dirname,'../aws-simulator.html')).href);await p.waitForTimeout(300);
+for(const v of ['overview','browser','archs','calc','dns','waf','enis','labs','vpc','subnets','rts','gw','sgs','nacls','tgw','ec2','alb','lambda','s3','iam','sim','logs','iac']){await p.click('#side [data-x='+v+']');await p.waitForTimeout(60);const o=await p.evaluate(()=>{const m=document.querySelector('#main');return m.scrollWidth-m.clientWidth});if(o>0)console.log('overflow',v,o);await p.screenshot({path:OUT+v+'.png'})}
+console.log('errors',errs.length,errs.slice(0,5));await b.close()})().catch(e=>{console.log(String(e).slice(0,1500));process.exit(1)})

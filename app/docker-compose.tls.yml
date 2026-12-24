@@ -1,0 +1,35 @@
+# Optional override: HTTPS in front of Cloud Simulator, using Caddy.
+# Use it together with docker-compose.yml:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.tls.yml up -d --build
+#
+# install.sh writes the settings (.env) and the Caddyfile for you. Settings:
+#   HTTPS_PORT  outside port for HTTPS (default 443)
+#   HTTP_PORT   outside port for plain HTTP, which Caddy redirects to HTTPS (default 80)
+#   WEB_PORT    port of the web app on this server only (default 8088)
+
+services:
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      - web
+    ports:
+      - "${HTTP_PORT:-80}:80/tcp"
+      - "${HTTPS_PORT:-443}:443/tcp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Corporate certificate and key, when you use them (install.sh --cert/--key).
+      - ./certs:/etc/caddy/certs:ro
+      # Caddy's own certificate store, including its internal CA and Let's Encrypt certificates.
+      - caddy-data:/data
+      - caddy-config:/config
+
+  web:
+    ports: !override
+      # Only this server can reach the web app directly. Everyone else goes through HTTPS on Caddy.
+      - "127.0.0.1:${WEB_PORT:-8088}:8088"
+
+volumes:
+  caddy-data:
+  caddy-config:
