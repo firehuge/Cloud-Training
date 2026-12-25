@@ -276,7 +276,7 @@ docker compose up -d --build
 | Ubuntu 22.04 LTS | Planned / Untested | |
 | Fedora 44 | **Tested, except SELinux enforcing** | One-line install with Podman present, HTTPS 443, firewalld, AWS and Azure, update and rollback |
 | Debian 12 (Bookworm) | Untested | The installer supports it |
-| Rocky Linux 9 / RHEL 9 | Untested | The installer supports it |
+| Rocky Linux 9 / RHEL 9 | **Tested** | One-line install (v2.5.0), SELinux Enforcing (including Docker SELinux labeling), HTTPS 443, firewalld, `terraform apply`, update check, and uninstall |
 | Amazon Linux 2023 | Planned / Untested | |
 
 Ubuntu 24.04 and Fedora 44 were tested as full systemd systems in isolated namespaces on one computer, not on separate servers. Additional Linux distributions will be tested and verified as lab resources are added. Windows and macOS are not supported by the installer at this time (the containers themselves are standard Docker images).
