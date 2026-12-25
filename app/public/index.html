@@ -17,6 +17,7 @@
     <div id="clouds" class="seg clouds" role="group" aria-label="Cloud"><button data-cloud="aws" aria-pressed="true">AWS</button><button data-cloud="azure" aria-pressed="false">Azure</button><button data-cloud="gcp" aria-pressed="false">GCP</button><button data-cloud="oci" aria-pressed="false">OCI</button></div>
     <label class="engine" id="engineBox" title="Two free AWS simulators. Each has its own separate account."><i id="engineDot" class="dot"></i><span class="sr">Simulator</span><select id="engine"></select><span id="engineName" hidden></span></label>
     <button id="updatesButton" class="ghost" title="Installed version and updates">Updates</button>
+    <button id="adminButton" class="ghost" title="Server status and workspaces (admin)">Admin</button>
     <button id="wsButton" class="ghost" title="Your sandbox"></button>
   </div>
 </header>
@@ -66,6 +67,7 @@
 </main>
 <dialog id="dialog"></dialog>
 <dialog id="updates" aria-label="Updates"></dialog>
+<dialog id="admin" aria-label="Admin: server status"></dialog>
 <div id="toast" role="status" hidden></div>
 <script type="module" src="app.js"></script>
 </body>

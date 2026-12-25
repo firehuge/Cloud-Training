@@ -58,3 +58,6 @@ export function isUnlocked(req, ws) {
 }
 export function unlock(req, res, ws) { const open = readCookie(req); delete open[ws.name]; if (ws.pin) open[ws.name] = proof(ws); writeCookie(req, res, open); }
 export function lock(req, res, ws) { const open = readCookie(req); delete open[ws.name]; writeCookie(req, res, open); }
+
+/** Forgets the wrong-PIN counter of a deleted workspace. */
+export function forgetPin(name) { fails.delete(name); }

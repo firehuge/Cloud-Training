@@ -13,6 +13,8 @@ export const AWS_BIN = env.AWS_BIN || 'aws';
 export const TF_BIN = env.TF_BIN || 'terraform';
 export const TF_CLI_CONFIG = env.TF_CLI_CONFIG_FILE || '';
 export const APP_PASSWORD = env.APP_PASSWORD || '';
+/** Password for the admin dashboard. When empty, APP_PASSWORD is used instead. */
+export const ADMIN_PASSWORD = env.ADMIN_PASSWORD || '';
 export const REGION = 'us-east-1';
 export const TF_CONCURRENCY = Number(env.TF_CONCURRENCY || 2);
 

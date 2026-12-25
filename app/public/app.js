@@ -5,6 +5,7 @@ import { iamPage } from './iam.js';
 import { progressPage } from './progress.js';
 import { coursesPage } from './courses.js';
 import { updatesWindow } from './updates.js';
+import { adminWindow } from './admin.js';
 import { parseCidr, overlaps, contains, splitCidr, intToIp, nextFree } from './cidr.js';
 
 const $ = (id) => document.getElementById(id), store = localStorage;
@@ -636,4 +637,5 @@ const boot = guard(async () => {
 drawPalette(); side('labs'); setView('build');
 write('Real terraform and cloud CLI commands run here, against your simulated account. Type help to see what is available.', 'dim');
 updatesWindow($('updatesButton'), $('updates'), { api });
+adminWindow($('adminButton'), $('admin'));
 if (S.ws) boot(); else workspaceDialog(true);

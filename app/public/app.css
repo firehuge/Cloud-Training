@@ -128,3 +128,17 @@ main[data-view=courses] #coursesView{display:block}main[data-view=courses] .cons
 
 /* The Courses tab adds a button to the top bar, so tighten the view tabs a little on medium screens. */
 @media(max-width:1400px) and (min-width:1181px){#views button{padding:2px 4px 0}.top{gap:8px}}
+
+/* Admin dashboard */
+#admin{width:min(980px,96vw)}#admin .adminHead{display:flex;align-items:center;gap:10px;margin-bottom:8px}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:6px 0 8px}.kpi{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:var(--raise);display:grid;gap:2px}
+.kpiLabel{font-size:12px;color:var(--dim)}.kpiValue{font-size:16px}.kpiSub{font-size:12px}.adminMeta{font-size:12px;margin:0 0 10px}
+.adminTools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:6px 0 8px}.pills{display:flex;gap:4px}.pill{border-radius:999px;padding:2px 10px;background:none}.pill[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.adminTableWrap{overflow:auto;max-height:52vh;border:1px solid var(--line);border-radius:8px}.adminTable{width:100%;border-collapse:collapse;font-size:13px}.adminTable th,.adminTable td{padding:6px 8px;text-align:left;border-bottom:1px solid var(--line);white-space:nowrap}.adminTable th{color:var(--dim);font-weight:600;position:sticky;top:0;background:var(--panel)}
+.adminTable .rowActions{display:flex;gap:6px;justify-content:flex-end}.adminTable button{padding:2px 8px;font-size:12.5px}.confirmDel{display:flex;gap:6px;align-items:center}
+.state{border:1px solid var(--line);border-radius:999px;padding:0 8px;font-size:12px}.st-active{color:var(--good);border-color:var(--good)}.st-paused{color:var(--warn);border-color:var(--warn)}.st-busy,.st-restoring{color:var(--packet);border-color:var(--packet)}.st-empty{color:var(--dim)}
+.pinBadge{border:1px solid var(--packet);color:var(--packet);border-radius:4px;padding:0 5px;font-size:11px}#adminLoginError:empty{display:none}
+@media(max-width:760px){.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* The Admin button joins the top bar, so tighten the bar a little on medium screens to keep it on one row. */
+@media(max-width:1600px) and (min-width:1181px){.top{gap:6px;padding:0 8px}.brand{gap:6px}.env{gap:5px}#views button{padding:2px 3px 0}.clouds button{padding:3px 7px}#engine{max-width:104px}.env .ghost{padding:4px 7px}}
+@media(max-width:1240px) and (min-width:1181px){.brand b,.brand small{display:none}.brand{gap:0}}

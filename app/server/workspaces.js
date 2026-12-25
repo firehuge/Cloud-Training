@@ -24,6 +24,8 @@ export function getWorkspace(name) {
   cache.set(name, ws);
   return ws;
 }
+/** Forgets a deleted workspace, so the next visit starts from a fresh, empty one. */
+export function forgetWorkspace(name) { cache.delete(name); creds.clear(); }
 /** Someone has already opened this workspace. */
 export const isUsed = (ws) => fs.existsSync(ws.dir);
 export function saveWorkspace(ws) {

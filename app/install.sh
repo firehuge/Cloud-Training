@@ -16,7 +16,7 @@ cd "$APP_DIR"
 
 TLS=1 TLS_MODE="" DOMAIN="" CERT="" KEY=""
 HTTPS_PORT="" HTTP_PORT="" HTTP_PORT_SET=0 NO_TLS_PORT=""
-PASSWORD="" PASSWORD_SET=0 CONCURRENCY="" IDLE="" NO_SOCK=0
+PASSWORD="" PASSWORD_SET=0 ADMIN_PW="" ADMIN_PW_SET=0 CONCURRENCY="" IDLE="" NO_SOCK=0
 CLOUDS="" KEEP=0 DEPS=auto UPDATER=1
 BUNDLE="" LOAD="" UNINSTALL=0 PURGE=0 NO_BUILD=0
 
@@ -68,6 +68,10 @@ Ports
 Settings
   --password <pass>            Ask for this password in the browser (any user name works).
                                Use --password "" to remove the password.
+  --admin-password <pass>      Password for the Admin dashboard (server status, pause,
+                               resume and delete workspaces). Without it, APP_PASSWORD
+                               opens the dashboard; with neither, the dashboard is off.
+                               Use --admin-password "" to remove it.
   --concurrency <n>            Terraform runs at the same time (default 2, about 0.5 GB each).
   --idle-timeout <minutes>     Pause a sandbox after this many minutes without activity (default 30).
                                Its simulated resources are saved and freed, and restored when the
@@ -129,6 +133,8 @@ while [ $# -gt 0 ]; do
     --port=*)        NO_TLS_PORT="${1#*=}"; shift ;;
     --password)      need_arg "$1" $#; PASSWORD="$2"; PASSWORD_SET=1; shift 2 ;;
     --password=*)    PASSWORD="${1#*=}"; PASSWORD_SET=1; shift ;;
+    --admin-password) need_arg "$1" $#; ADMIN_PW="$2"; ADMIN_PW_SET=1; shift 2 ;;
+    --admin-password=*) ADMIN_PW="${1#*=}"; ADMIN_PW_SET=1; shift ;;
     --concurrency)   need_arg "$1" $#; CONCURRENCY="$2"; shift 2 ;;
     --concurrency=*) CONCURRENCY="${1#*=}"; shift ;;
     --idle-timeout)  need_arg "$1" $#; IDLE="$2"; shift 2 ;;
@@ -514,6 +520,7 @@ else
   set_env WEB_BIND 0.0.0.0
 fi
 [ "$PASSWORD_SET" -eq 0 ] || set_env APP_PASSWORD "$PASSWORD"
+[ "$ADMIN_PW_SET" -eq 0 ] || set_env ADMIN_PASSWORD "$ADMIN_PW"
 [ -z "$CONCURRENCY" ] || set_env TF_CONCURRENCY "$CONCURRENCY"
 [ -z "$IDLE" ] || set_env IDLE_TIMEOUT_MINUTES "$IDLE"
 chmod 600 .env

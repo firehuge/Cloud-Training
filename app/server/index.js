@@ -35,6 +35,7 @@ import { emptyOci, readOci } from './oci-topology.js';
 import { ociObjectText, ociTrace } from './oci-trace.js';
 import { OCI_CREATORS, ociAct } from './oci-create.js';
 import { OCI_LABS } from './labs-oci.js';
+import { adminRouter } from './admin.js';
 import { ensureActive, idleStatus, isSuspended, jobEnd, jobStart, restoreWorkspace, startSweeper, suspendWorkspace, touch } from './idle.js';
 
 const app = express();
@@ -52,6 +53,8 @@ app.use(express.static(path.join(ROOT, 'public')));
 app.use('/api/workspace/import', express.json({ limit: '6mb' }));
 app.use(express.json({ limit: '1mb' }));
 
+// The admin dashboard is for the whole server, so workspace names and PINs do not apply to it.
+app.use('/api/admin', adminRouter({ forgetTopo: (name) => topo.delete(name) }));
 const api = express.Router();
 app.use('/api', api);
 const tool = (bin, args, re) => new Promise((r) => execFile(bin, args, { timeout: 20_000 }, (_e, out = '') => r(re.exec(out)?.[1] || null)));

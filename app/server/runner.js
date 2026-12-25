@@ -316,6 +316,15 @@ const tfSlot = async (emit) => {
 };
 const tfRelease = () => { const next = tfQueue.shift(); if (next) next(); else tfActive--; };
 
+/** For the admin dashboard: how many Terraform runs hold a slot, how many wait for one, and which runs are going. */
+export function getConcurrencyStatus() {
+  const active = [...running.entries()].map(([key, child]) => {
+    const [workspace, project] = key.split('/');
+    // A run that waits for a free slot is listed with a placeholder that cannot be stopped yet.
+    return { workspace, project, waiting: typeof child.kill === 'function' && child.pid === undefined };
+  });
+  return { max: TF_CONCURRENCY, running: tfActive, queued: tfQueue.length, active };
+}
 /** True while a console command or Terraform run of this workspace is going, or waiting for a free slot. */
 export const workspaceRunning = (name) => [...running.keys()].some((k) => k.startsWith(name + '/'));
 /** Suspend and restore share the Terraform slots, so together with the trainees they never run more than --concurrency at once. */

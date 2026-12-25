@@ -87,6 +87,10 @@ const chains = new Map(); // workspace -> suspend/restore work queued for it
 export function jobStart(name) { jobs.set(name, (jobs.get(name) || 0) + 1); }
 export function jobEnd(name) { const n = (jobs.get(name) || 1) - 1; if (n > 0) jobs.set(name, n); else jobs.delete(name); }
 const busy = (ws) => (jobs.get(ws.name) || 0) > 0 || workspaceRunning(ws.name);
+/** For the admin dashboard: a request, a command or a pause/restore is using this workspace. */
+export const isBusy = (ws) => busy(ws) || chains.has(ws.name) || !!idleOf(ws).phase;
+/** Forgets the in-memory activity of a deleted workspace. */
+export function forgetIdle(name) { jobs.delete(name); savedAt.delete(name); }
 
 // Activity is kept in memory and written to meta.json at most every few seconds: a keep-alive must never wait
 // for the disk, and losing a few seconds of it across a restart does not matter.

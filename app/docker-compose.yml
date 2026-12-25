@@ -32,7 +32,7 @@ services:
 
   web:
     build: .
-    image: cloud-packet-tracer-web:2.7.0
+    image: cloud-packet-tracer-web:2.8.0
     restart: unless-stopped
     ports:
       - "${WEB_BIND:-0.0.0.0}:${WEB_PORT:-8088}:8088"
@@ -41,6 +41,8 @@ services:
       MOTO_URL: http://moto:5000
       DEFAULT_ENGINE: ${DEFAULT_ENGINE:-localstack}
       APP_PASSWORD: ${APP_PASSWORD:-}
+      # Password for the Admin dashboard. Empty: APP_PASSWORD is used; with neither, the dashboard is off.
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-}
       TF_CONCURRENCY: ${TF_CONCURRENCY:-2}
       # Minutes without activity before a sandbox is paused (0 = off). Resources come back when the trainee returns.
       IDLE_TIMEOUT_MINUTES: ${IDLE_TIMEOUT_MINUTES:-30}

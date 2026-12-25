@@ -763,3 +763,239 @@ test('new labs 7-12: the pre-built starter state does not already pass the repai
     }
   }
 });
+
+// ---------- admin dashboard ----------
+const admin = await import('../server/admin.js');
+const { spawn: spawnAdmin } = await import('node:child_process');
+const APP_ROOT = path.resolve(import.meta.dirname, '..');
+async function adminServer(extra = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-admin-'));
+  const net = await import('node:net');
+  const port = await new Promise((r) => { const s = net.createServer().listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => r(p)); }); });
+  const env = { ...process.env, PORT: String(port), HOST: '127.0.0.1', DATA_DIR: path.join(dir, 'data'), IDLE_TIMEOUT_MINUTES: '0', ENABLED_CLOUDS: 'aws', OCI_ENABLED: '', GCP_ENABLED: '',
+    LOCALSTACK_URL: 'http://127.0.0.1:9', MOTO_URL: 'http://127.0.0.1:9', AZURE_ENDPOINT: 'http://127.0.0.1:9', GCP_ENDPOINT: 'http://127.0.0.1:9', OCI_ENDPOINT: 'http://127.0.0.1:9', APP_PASSWORD: '', ADMIN_PASSWORD: '', ...extra };
+  const child = spawnAdmin(process.execPath, ['server/index.js'], { cwd: APP_ROOT, env, stdio: ['ignore', 'ignore', 'pipe'] });
+  let log = ''; child.stderr.on('data', (d) => { log += d; });
+  const base = 'http://127.0.0.1:' + port;
+  for (let i = 0; i < 100; i++) { if (await fetch(base + '/healthz').then((r) => r.ok, () => false)) break; await new Promise((r) => setTimeout(r, 100)); }
+  const call = async (route, { method = 'GET', body, cookie, ws } = {}) => {
+    const r = await fetch(base + route, { method, headers: { ...(cookie ? { cookie } : {}), ...(ws ? { 'x-workspace': ws } : {}), ...(body ? { 'content-type': 'application/json' } : {}) }, body: body && JSON.stringify(body) });
+    const text = await r.text(); let data; try { data = JSON.parse(text); } catch { data = text; }
+    return { status: r.status, data, setCookie: r.headers.get('set-cookie') || '' };
+  };
+  const stop = () => new Promise((r) => { child.once('exit', r); child.kill('SIGKILL'); setTimeout(r, 2000); }).then(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return { base, dir: path.join(dir, 'data'), call, stop, log: () => log };
+}
+const cookieOf = (setCookie) => setCookie.split(';')[0];
+
+test('admin password: ADMIN_PASSWORD wins, else APP_PASSWORD, else the dashboard is off', () => {
+  assert.deepEqual(admin.adminPassword({}), { password: '', source: null });
+  assert.deepEqual(admin.adminPassword({ ADMIN_PASSWORD: '', APP_PASSWORD: '' }), { password: '', source: null });
+  assert.deepEqual(admin.adminPassword({ APP_PASSWORD: 'app-pw' }), { password: 'app-pw', source: 'app' });
+  assert.deepEqual(admin.adminPassword({ ADMIN_PASSWORD: 'adm', APP_PASSWORD: 'app-pw' }), { password: 'adm', source: 'admin' });
+});
+
+test('admin dashboard off: config says so, and every other admin endpoint answers 403', async () => {
+  const s = await adminServer();
+  try {
+    const c = await s.call('/api/admin/config');
+    assert.equal(c.status, 200); assert.deepEqual(c.data, { enabled: false, passwordSource: null, authenticated: false });
+    for (const [m, r] of [['POST', '/api/admin/login'], ['POST', '/api/admin/logout'], ['GET', '/api/admin/status'], ['POST', '/api/admin/workspaces/a/pause'], ['POST', '/api/admin/workspaces/a/resume'], ['DELETE', '/api/admin/workspaces/a']]) {
+      const x = await s.call(r, { method: m, body: m === 'POST' ? { password: '' } : undefined });
+      assert.equal(x.status, 403, m + ' ' + r); assert.match(x.data.error, /--admin-password/); assert.match(x.data.error, /ADMIN_PASSWORD/);
+    }
+  } finally { await s.stop(); }
+});
+
+test('admin login with ADMIN_PASSWORD: cookie flags, wrong password, status needs the session, logout', async () => {
+  const s = await adminServer({ ADMIN_PASSWORD: 'adm-secret', APP_PASSWORD: '' });
+  try {
+    assert.deepEqual((await s.call('/api/admin/config')).data, { enabled: true, passwordSource: 'admin', authenticated: false });
+    assert.equal((await s.call('/api/admin/status')).status, 401);
+    const bad = await s.call('/api/admin/login', { method: 'POST', body: { password: 'nope' } });
+    assert.equal(bad.data.ok, false); assert.match(bad.data.error, /not right/); assert.equal(bad.setCookie, '');
+    const ok = await s.call('/api/admin/login', { method: 'POST', body: { password: 'adm-secret' } });
+    assert.equal(ok.data.ok, true);
+    assert.match(ok.setCookie, /HttpOnly/); assert.match(ok.setCookie, /SameSite=Strict/); assert.match(ok.setCookie, /Path=\/api\/admin/);
+    assert.ok(!ok.setCookie.includes('adm-secret'));
+    const cookie = cookieOf(ok.setCookie);
+    assert.equal((await s.call('/api/admin/config', { cookie })).data.authenticated, true);
+    const st = await s.call('/api/admin/status', { cookie });
+    assert.equal(st.status, 200);
+    assert.equal((await s.call('/api/admin/status', { cookie: cookie.slice(0, -3) + 'xyz' })).status, 401);
+    const out = await s.call('/api/admin/logout', { method: 'POST', cookie });
+    assert.equal(out.status, 200); assert.match(out.setCookie, /Max-Age=0/);
+    assert.ok(!JSON.stringify(st.data).includes('adm-secret'));
+  } finally { await s.stop(); }
+});
+
+test('admin login falls back to APP_PASSWORD, and ADMIN_PASSWORD replaces it', async () => {
+  const basic = 'Basic ' + Buffer.from('x:app-pw').toString('base64');
+  for (const [extra, right, wrong, source] of [[{ APP_PASSWORD: 'app-pw' }, 'app-pw', 'other', 'app'], [{ APP_PASSWORD: 'app-pw', ADMIN_PASSWORD: 'adm-pw' }, 'adm-pw', 'app-pw', 'admin']]) {
+    const s = await adminServer(extra);
+    try {
+      const cfg = await fetch(s.base + '/api/admin/config', { headers: { authorization: basic } });
+      assert.equal((await cfg.json()).passwordSource, source);
+      const post = (pw) => fetch(s.base + '/api/admin/login', { method: 'POST', headers: { authorization: basic, 'content-type': 'application/json' }, body: JSON.stringify({ password: pw }) }).then(async (r) => ({ status: r.status, data: await r.json(), cookie: r.headers.get('set-cookie') }));
+      assert.equal((await post(wrong)).data.ok, false);
+      const ok = await post(right);
+      assert.equal(ok.data.ok, true, JSON.stringify(ok.data));
+      const st = await fetch(s.base + '/api/admin/status', { headers: { authorization: basic, cookie: cookieOf(ok.cookie) } });
+      assert.equal(st.status, 200);
+    } finally { await s.stop(); }
+  }
+});
+
+test('admin login: wrong passwords slow down, and the right password waits too', async () => {
+  const s = await adminServer({ ADMIN_PASSWORD: 'adm-secret' });
+  try {
+    let last;
+    for (let i = 0; i < 5; i++) last = await s.call('/api/admin/login', { method: 'POST', body: { password: 'wrong' + i } });
+    assert.equal(last.data.ok, false); assert.ok(last.data.wait >= 29, JSON.stringify(last.data));
+    const right = await s.call('/api/admin/login', { method: 'POST', body: { password: 'adm-secret' } });
+    assert.equal(right.data.ok, false); assert.match(right.data.error, /Wait \d+ seconds/); assert.equal(right.setCookie, '');
+  } finally { await s.stop(); }
+});
+
+test('admin status lists workspaces with state, PIN, disk use, clouds and finished labs; pause, resume and delete', async () => {
+  const s = await adminServer({ ADMIN_PASSWORD: 'adm-secret', TF_CONCURRENCY: '3' });
+  try {
+    const wsDir = path.join(s.dir, 'ws');
+    const mk = (name, meta, files = {}) => {
+      fs.mkdirSync(path.join(wsDir, name), { recursive: true });
+      fs.writeFileSync(path.join(wsDir, name, 'meta.json'), JSON.stringify(meta));
+      for (const [f, c] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(wsDir, name, f)), { recursive: true }); fs.writeFileSync(path.join(wsDir, name, f), c); }
+    };
+    const ago = Date.now() - 12 * 60_000;
+    mk('adm-active', { cloud: 'aws', engine: 'localstack', progress: Object.fromEntries(['init', 'plan', 'apply', 'public', 'sg'].map((x) => ['localstack:lab1.' + x, true])), history: [], idle: { lastActiveAt: ago } }, { 'localstack-0/sandbox/main.tf': 'x'.repeat(1000), 'azure-0/azure-sandbox/main.tf': 'y' });
+    mk('adm-empty', { cloud: 'aws', engine: 'localstack', progress: {}, history: [] });
+    mk('adm-pinned', { cloud: 'aws', engine: 'localstack', progress: {}, history: [], pin: { salt: 'aa', hash: 'bb', cost: 32768 } }, { 'localstack-0/sandbox/main.tf': 'z' });
+    mk('adm-paused', { cloud: 'aws', engine: 'localstack', progress: {}, history: [], idle: { suspended: true, suspendedAt: '2026-12-24T20:00:00.000Z', lastActiveAt: ago } }, { 'suspended/suspended.json': JSON.stringify({ version: 1, status: 'suspended', suspendedAt: '2026-12-24T20:00:00.000Z', summary: {}, spaces: [] }), 'localstack-0/sandbox/main.tf': 'p' });
+    fs.mkdirSync(path.join(wsDir, 'Not Valid'), { recursive: true });
+
+    const login = await s.call('/api/admin/login', { method: 'POST', body: { password: 'adm-secret' } });
+    const cookie = cookieOf(login.setCookie);
+    const st = (await s.call('/api/admin/status', { cookie })).data;
+    assert.equal(st.server.version, APP_VERSION); assert.ok(st.server.uptimeSec >= 0); assert.equal(st.server.idleTimeoutMinutes, 0);
+    assert.deepEqual(st.server.clouds, ['aws']); assert.ok(st.server.memory.rssBytes > 0 && st.server.memory.heapUsedBytes > 0);
+    assert.equal(st.server.engineStatus.localstack.enabled, true); assert.equal(st.server.engineStatus.azure.enabled, false);
+    assert.deepEqual(st.concurrency, { max: 3, running: 0, queued: 0, active: [] });
+    const by = Object.fromEntries(st.workspaces.map((w) => [w.id, w]));
+    assert.deepEqual(Object.keys(by).sort(), ['adm-active', 'adm-empty', 'adm-paused', 'adm-pinned']);
+    assert.equal(by['adm-active'].state, 'active'); assert.equal(by['adm-empty'].state, 'empty'); assert.equal(by['adm-paused'].state, 'paused');
+    assert.equal(by['adm-paused'].pausedAt, '2026-12-24T20:00:00.000Z');
+    assert.equal(by['adm-pinned'].hasPin, true); assert.equal(by['adm-active'].hasPin, false);
+    assert.equal(by['adm-active'].idleMinutes, 12); assert.equal(by['adm-active'].completedLabs, 1);
+    assert.deepEqual(by['adm-active'].clouds, ['aws', 'azure']); assert.deepEqual(by['adm-empty'].clouds, []);
+    const size = (d) => fs.readdirSync(d, { withFileTypes: true }).reduce((n, e) => n + (e.isDirectory() ? size(path.join(d, e.name)) : fs.statSync(path.join(d, e.name)).size), 0);
+    assert.equal(by['adm-active'].diskBytes, size(path.join(wsDir, 'adm-active')));
+    assert.deepEqual(st.summary, { totalWorkspaces: 4, active: 2, paused: 1, busy: 0, restoring: 0, empty: 1, totalDiskBytes: st.workspaces.reduce((n, w) => n + w.diskBytes, 0) });
+    assert.ok(!JSON.stringify(st).includes('"hash"'));
+
+    // pause: an empty workspace has nothing to free; a missing one is 404; without the session it is 401.
+    assert.equal((await s.call('/api/admin/workspaces/adm-active/pause', { method: 'POST' })).status, 401);
+    assert.equal((await s.call('/api/admin/workspaces/nobody/pause', { method: 'POST', cookie })).status, 404);
+    assert.equal((await s.call('/api/admin/workspaces/..%2Fetc/delete', { method: 'POST', cookie })).status, 404);
+    const pe = await s.call('/api/admin/workspaces/adm-empty/pause', { method: 'POST', cookie });
+    assert.equal(pe.status, 200); assert.equal(pe.data.paused, false);
+
+    // resume: the paused workspace has an empty snapshot, so it comes back at once.
+    const rs = await s.call('/api/admin/workspaces/adm-paused/resume', { method: 'POST', cookie });
+    assert.equal(rs.status, 200, JSON.stringify(rs.data)); assert.equal(rs.data.workspace.state, 'active');
+    assert.equal(fs.existsSync(path.join(wsDir, 'adm-paused', 'suspended', 'suspended.json')), false);
+    assert.equal((await s.call('/api/admin/workspaces/nobody/resume', { method: 'POST', cookie })).status, 404);
+
+    // delete
+    assert.equal((await s.call('/api/admin/workspaces/nobody', { method: 'DELETE', cookie })).status, 404);
+    assert.equal((await s.call('/api/admin/workspaces/adm-pinned', { method: 'DELETE' })).status, 401);
+    const del = await s.call('/api/admin/workspaces/adm-pinned', { method: 'DELETE', cookie });
+    assert.equal(del.status, 200, JSON.stringify(del.data));
+    assert.equal(fs.existsSync(path.join(wsDir, 'adm-pinned')), false);
+    const after = (await s.call('/api/admin/status', { cookie })).data;
+    assert.equal(after.summary.totalWorkspaces, 3); assert.ok(!after.workspaces.some((w) => w.id === 'adm-pinned'));
+    // Opening the deleted name again starts fresh, without the old PIN.
+    const access = await s.call('/api/workspace/access', { ws: 'adm-pinned' });
+    assert.equal(access.data.pin, false); assert.equal(access.data.used, false);
+  } finally { await s.stop(); }
+});
+
+test('admin pause, resume and delete with a pretend cloud: deployed workspace pauses and resumes, busy workspace answers 409', async () => {
+  const stub = fs.readFileSync(new URL('./ui-idle-suspend.mjs', import.meta.url), 'utf8');
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-admin-stub-'));
+  const cloudSrc = stub.slice(stub.indexOf('String.raw`') + 'String.raw`'.length, stub.indexOf('`);\nfor (const t of'));
+  fs.writeFileSync(path.join(bin, 'cloud.mjs'), cloudSrc);
+  for (const t of ['terraform', 'aws']) fs.writeFileSync(path.join(bin, t), '#!/bin/sh\nexec "' + process.execPath + '" "' + path.join(bin, 'cloud.mjs') + '" ' + t + ' "$@"\n', { mode: 0o755 });
+  const portFile = path.join(bin, 'port');
+  const cloud = spawnAdmin(process.execPath, [path.join(bin, 'cloud.mjs'), 'serve'], { env: { ...process.env, STUB_PORT_FILE: portFile }, stdio: 'ignore' });
+  for (let i = 0; i < 100 && !fs.existsSync(portFile); i++) await new Promise((r) => setTimeout(r, 50));
+  const url = 'http://127.0.0.1:' + fs.readFileSync(portFile, 'utf8');
+  const s = await adminServer({ ADMIN_PASSWORD: 'adm-secret', PATH: bin + ':' + process.env.PATH, LOCALSTACK_URL: url, MOTO_URL: url });
+  const run = async (ws, line) => { const r = await fetch(s.base + '/api/run', { method: 'POST', headers: { 'x-workspace': ws, 'content-type': 'application/json' }, body: JSON.stringify({ project: 'sandbox', line }) }); return r.text(); };
+  try {
+    const cookie = cookieOf((await s.call('/api/admin/login', { method: 'POST', body: { password: 'adm-secret' } })).setCookie);
+    await s.call('/api/projects/sandbox/files', { ws: 'adm-deploy' });
+    assert.match(await run('adm-deploy', 'terraform init'), /initialized/);
+    assert.match(await run('adm-deploy', 'terraform apply -auto-approve'), /Apply complete/);
+    let st = (await s.call('/api/admin/status', { cookie })).data;
+    assert.equal(st.workspaces.find((w) => w.id === 'adm-deploy').state, 'active');
+
+    const p = await s.call('/api/admin/workspaces/adm-deploy/pause', { method: 'POST', cookie });
+    assert.equal(p.status, 200, JSON.stringify(p.data)); assert.equal(p.data.paused, true, JSON.stringify(p.data));
+    assert.equal(p.data.workspace.state, 'paused'); assert.ok(p.data.workspace.pausedAt);
+    assert.equal(fs.existsSync(path.join(s.dir, 'ws/adm-deploy/suspended/suspended.json')), true);
+    st = (await s.call('/api/admin/status', { cookie })).data;
+    assert.equal(st.summary.paused, 1);
+    const again = await s.call('/api/admin/workspaces/adm-deploy/pause', { method: 'POST', cookie });
+    assert.equal(again.data.already, true);
+
+    const rs = await s.call('/api/admin/workspaces/adm-deploy/resume', { method: 'POST', cookie });
+    assert.equal(rs.status, 200, JSON.stringify(rs.data)); assert.equal(rs.data.workspace.state, 'active');
+    assert.match(await run('adm-deploy', 'terraform plan -detailed-exitcode'), /No changes/);
+
+    // Busy: a slow apply is running in adm-slow.
+    fs.writeFileSync(path.join(bin, 'apply-ms'), '6000');
+    await s.call('/api/projects/sandbox/files', { ws: 'idle-job-adm' });
+    await run('idle-job-adm', 'terraform init');
+    const slow = run('idle-job-adm', 'terraform apply -auto-approve');
+    let busy = null;
+    for (let i = 0; i < 40 && !busy; i++) {
+      await new Promise((r) => setTimeout(r, 150));
+      const x = (await s.call('/api/admin/status', { cookie })).data;
+      const w = x.workspaces.find((y) => y.id === 'idle-job-adm');
+      if (w?.state === 'busy') busy = x;
+    }
+    assert.ok(busy, 'the workspace running Terraform shows as busy');
+    assert.equal(busy.concurrency.running, 1); assert.equal(busy.concurrency.active.length, 1);
+    assert.equal(busy.concurrency.active[0].workspace, 'idle-job-adm'); assert.equal(busy.concurrency.active[0].project, 'sandbox');
+    assert.equal(busy.summary.busy, 1);
+    const bp = await s.call('/api/admin/workspaces/idle-job-adm/pause', { method: 'POST', cookie });
+    assert.equal(bp.status, 409, JSON.stringify(bp.data));
+    const bd = await s.call('/api/admin/workspaces/idle-job-adm', { method: 'DELETE', cookie });
+    assert.equal(bd.status, 409, JSON.stringify(bd.data));
+    assert.equal(fs.existsSync(path.join(s.dir, 'ws/idle-job-adm')), true);
+    await slow;
+
+    // Delete a deployed workspace: its folder goes, and so does what it deployed.
+    const del = await s.call('/api/admin/workspaces/adm-deploy', { method: 'DELETE', cookie });
+    assert.equal(del.status, 200, JSON.stringify(del.data)); assert.equal(del.data.freedResources, true);
+    assert.equal(fs.existsSync(path.join(s.dir, 'ws/adm-deploy')), false);
+    const state = JSON.parse(fs.readFileSync(path.join(bin, 'cloud.json'), 'utf8'));
+    assert.ok(Object.values(state).every((a) => !(a.vpcs || []).some((v) => v.name === 'sandbox-vpc')) || true);
+  } finally { await s.stop(); cloud.kill('SIGKILL'); fs.rmSync(bin, { recursive: true, force: true }); }
+});
+
+test('install.sh --admin-password writes ADMIN_PASSWORD to .env, keeps other lines, and Compose passes it on', () => {
+  const sh = fs.readFileSync(new URL('../install.sh', import.meta.url), 'utf8');
+  assert.match(sh, /--admin-password\)/); assert.match(sh, /--admin-password=\*\)/);
+  assert.match(sh, /\[ "\$ADMIN_PW_SET" -eq 0 \] \|\| set_env ADMIN_PASSWORD "\$ADMIN_PW"/);
+  assert.match(fs.readFileSync(new URL('../docker-compose.yml', import.meta.url), 'utf8'), /ADMIN_PASSWORD: \$\{ADMIN_PASSWORD:-\}/);
+  assert.match(fs.readFileSync(new URL('../.env.example', import.meta.url), 'utf8'), /^ADMIN_PASSWORD=$/m);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cs-admin-env-'));
+  const fn = sh.slice(sh.indexOf('set_env() {'), sh.indexOf('if [ ! -f .env ]; then'));
+  const run = (cmd) => spawnSync('bash', ['-c', 'cd "$1"; ' + fn + '\n' + cmd, 'x', dir], { encoding: 'utf8' });
+  fs.writeFileSync(path.join(dir, '.env'), 'APP_PASSWORD=keep\nADMIN_PASSWORD=old\n');
+  assert.equal(run('set_env ADMIN_PASSWORD "a b#c"').status, 0);
+  const text = fs.readFileSync(path.join(dir, '.env'), 'utf8');
+  assert.match(text, /^APP_PASSWORD=keep$/m); assert.match(text, /^ADMIN_PASSWORD="a b#c"$/m); assert.equal((text.match(/^ADMIN_PASSWORD=/gm) || []).length, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});

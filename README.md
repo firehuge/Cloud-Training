@@ -98,6 +98,7 @@ Full details are in [`app/README.md`](app/README.md).
 The four offline HTML simulators cover **AWS, Azure, GCP, and OCI**. The interactive **Cloud Simulator web app supports all four clouds — AWS, Azure, Google Cloud (GCP), and Oracle Cloud (OCI)** — for hands-on CLI and Terraform work, plus the 4-cloud Cross-Cloud Translator. AWS is on by default; Azure, Google Cloud, and Oracle Cloud can be enabled at install time (`--clouds aws,azure,gcp,oci`) or toggled from the **Updates** dialog in the web UI.
 
 - **30-minute idle workspace auto-suspend and restore:** inactive workspaces automatically pause after 30 minutes (configurable via `--idle-timeout <minutes>`, or `0` to disable) to free simulated resources on shared servers, while preserving all files, lab progress, and PINs — and automatically restore everything when the user returns.
+- **Admin Server Status Dashboard:** optional password-protected (`ADMIN_PASSWORD` / `./install.sh --admin-password`, falling back to `APP_PASSWORD`) view showing active vs. auto-paused workspaces, per-workspace and total disk usage, Terraform concurrency queue depth, installed clouds, idle timeout status, and one-click Pause, Resume, and Delete for abandoned workspaces.
 
 ---
 
