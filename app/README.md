@@ -22,7 +22,10 @@ AWS is always on. Azure, Google Cloud (GCP), and Oracle Cloud (OCI) are optional
 | IAM (AWS) | Ask whether a role or user may do something. The answer is Allow, Explicit Deny or Implicit Deny, with the exact policy statement that decided it. You can try a draft policy without saving it. |
 | CloudWatch (AWS) | Read log groups and test filter patterns. Every trace also writes VPC Flow Logs lines to `/packet-tracer/vpc-flow-logs`. |
 | Subnet calculator | Usable addresses on AWS or Azure, subnet splits, and an overlap check for networks that will be joined. |
-| Cert Prep | 453 scenario questions across 18 exams (AWS, Azure, Google Cloud, Oracle Cloud, and HashiCorp Terraform Associate) plus 6 Guided Courses / Learning Paths. Also study notes, a timed mock exam, and a translator between AWS, Azure, Google Cloud and Oracle Cloud. |
+| Cert Prep | 501 scenario questions across 20 certification tracks (AWS, Azure, Google Cloud, Oracle Cloud, HashiCorp Terraform Associate, and FinOps: `FOCP` and `FOCUS`) plus 7 Guided Courses / Learning Paths. Also study notes, timed mock exams (flag for review, question navigator, pause/resume, 100–1000 scaled score, domain breakdown), weak-domain drills, 120 flashcards, and a translator between AWS, Azure, Google Cloud and Oracle Cloud. |
+| Labs and drills | 48 auto-verified labs (12 per cloud), 12 Break-Fix Incident Drills (3 per cloud), 3-tier progressive hints and Diff vs. Solution on every lab, and a Custom Lab Builder with shareable JSON lab packs. |
+| Rosetta Stone | 27 rows comparing AWS, Azure, Google Cloud and Oracle Cloud services, CLI commands and Terraform resources, with search, category filter and Copy buttons. |
+| Admin | Optional Admin Server Status Dashboard with cohort tags, a 48-lab + 12-drill completion heatmap, Pause/Resume/Delete, and CSV export. |
 | Progress | Finished labs, exam readiness, and export or import of the workspace. |
 
 ## Quick install

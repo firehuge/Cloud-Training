@@ -31,7 +31,7 @@ Cloud-Training/
 
 ---
 
-## Part 1: Offline single-file HTML simulators (v1.2)
+## Part 1: Offline single-file HTML simulators
 
 | Cloud | Simulator | Guide | Previews |
 |---|---|---|---|
@@ -57,6 +57,8 @@ That is all. There is nothing to install, no server, and no dependencies, and th
 - **25 real-world scenarios + Blank Playground per cloud.** A filterable library of ticket and outage scenarios with hints and live self-checking objectives, plus 3 reference architectures and a blank playground.
 - **Certification exam alignment.** Scenarios are mapped to **AWS CLF-C02 / SAA-C03 / SOA-C03**, **Azure AZ-900 / AZ-104 / AZ-700**, **GCP Cloud Digital Leader / Associate Cloud Engineer**, and **OCI Foundations / Architect Associate** topics.
 - **Core cloud services.** Networking (routes with longest-prefix match, internet/NAT gateways, security groups/NSGs/firewall rules/NACLs, network interfaces), load balancers with health checks, compute lifecycle, object storage, serverless functions, IAM/RBAC with a policy simulator, DNS, and WAF/firewall.
+- **Cross-Cloud Rosetta Stone.** A **Rosetta** button in the toolbar opens the same 27-row reference used by the web app: each job side by side on AWS, Azure, Google Cloud, and Oracle Cloud, with the service name, a CLI command, and the Terraform resource. Search, filter by 6 categories, see this simulator's cloud column highlighted, and copy any command or resource with one click.
+- **Live FinOps Monthly Cost Estimator.** A **FinOps Cost** button reads the resources currently on the canvas (compute instances, NAT gateways / Cloud NAT, load balancers / Application Gateway, storage, databases, Transit Gateway / Virtual WAN / NCC / DRG, WAF, DNS zones, public IPs) and shows an itemized **USD/mo** estimate with clearly labeled *illustrative on-demand list prices* (730 hours/month), the monthly total and annual run rate, a 1-year / 3-year commitment savings preview, and FinOps optimization tips based on what is on the canvas (stopped instances still paying for disks, multiple NAT gateways, cross-AZ NAT traffic, unattached public IPs, larger sizes). It updates live as resources are added, stopped, or removed. Still 100% offline.
 
 | Cloud | Verified checks |
 |---|---|
@@ -76,8 +78,12 @@ The web app, **Cloud Simulator**, goes beyond the in-browser simulations: traine
 - **Real AWS CLI + real Terraform** (`init`, `plan`, `apply`, `destroy`) against two switchable simulated AWS engines, **LocalStack 4.14.0** and **Moto 5.2.7**.
 - **Azure, Google Cloud, and Oracle Cloud (optional)** via `--clouds aws,azure,gcp,oci` (or any combination with AWS) — or toggled directly from the **Updates** panel in the web UI: real Azure CLI + `azurerm` against **floci-az 0.20.0**, real `gcloud` CLI + `google` provider against **floci-gcp 0.16.0**, and real `oci` CLI + `oracle/oci` provider against **floci-oci 0.9.1**, with a cloud switch at the top of the page.
 - **48 auto-verified hands-on labs**: 12 each for AWS, Azure, Google Cloud, and Oracle Cloud (OCI), including multi-tier security, hybrid peering/routing, private secrets/storage, priority/shadowing faults, Terraform drift/lifecycle, and senior production outage capstones. Each lab comes with **Check** buttons that inspect the real simulated resources.
-- **Cert Prep Center (18 exams, 453 original questions)** covering **AWS** (`CLF-C02`, `SAA-C03`, `SOA-C03`, `ANS-C01`, `SCS-C02`), **Azure** (`AZ-900`, `AZ-104`, `AZ-700`, `AZ-500`), **Google Cloud** (`ACE`, `PCA`, `PCNE`, `PCSE`), **Oracle Cloud** (`1Z0-1085`, `1Z0-1072`, `1Z0-1124`, `1Z0-1104`), and **HashiCorp Terraform Associate (`TA-003`)**, with per-option explanations, study notes, timed mock exams, and readiness scores.
+- **Cert Prep Center (20 certification tracks, 501 original questions)** covering **AWS** (`CLF-C02`, `SAA-C03`, `SOA-C03`, `ANS-C01`, `SCS-C02`), **Azure** (`AZ-900`, `AZ-104`, `AZ-700`, `AZ-500`), **Google Cloud** (`ACE`, `PCA`, `PCNE`, `PCSE`), **Oracle Cloud** (`1Z0-1085`, `1Z0-1072`, `1Z0-1124`, `1Z0-1104`), **HashiCorp Terraform Associate (`TA-003`)**, and **FinOps** (FinOps Certified Practitioner `FOCP` and FinOps Certified FOCUS Analyst `FOCUS`), with per-option explanations, study notes, timed mock exams, and readiness scores.
 - **7 Guided Courses / Learning Paths:** structured tracks (*Cloud Networking 101*, *Load Balancing/TLS/Outage Troubleshooting*, *IAM & Zero Trust*, *Terraform from Scratch*, *Hybrid & Enterprise Networking*, *Multi-Cloud Architect Track*, and *FinOps & Cloud Cost Optimization*) combining study notes, labs, and exam checkpoints with live completion tracking, plus a **Cross-Cloud Rosetta Stone** (27 side-by-side AWS/Azure/GCP/OCI service, CLI, and Terraform comparisons) and self-contained **Printable Progress Reports**.
+- **12 Break-Fix Incident Drills** (3 per cloud) with `SEV-1`/`SEV-2` tickets, symptoms, CLI clues, broken Terraform stacks, 3-tier hints, diff-vs-fix, and automated verification.
+- **3-tier Progressive Lab Hints** (`Hint 1/3` to `3/3`) and a **Diff vs. Solution** viewer on all 48 labs, plus an **Interactive Topology Resource Inspector** (click a resource for its attributes and a copyable native CLI command) with **1-click SVG export**.
+- **Custom Lab Builder & Shareable JSON Lab Packs:** create, edit, run, export, and import custom Terraform labs (`cloud-simulator-lab-pack-v1`) with 3 progressive hints and safe verification checks.
+- **Timed Mock Exams** with Flag for Review, a Question Navigator Grid, Pause/Resume, a scaled `100–1000` score, and domain-by-domain breakdowns; **Weak-Domain Adaptive Drill** with a Domain Mastery readout; and **120 Study Flashcards** (24 per track across AWS, Azure, Google Cloud, Oracle Cloud, and FinOps/FOCUS).
 - **Cross-Cloud Translator**: 35 cloud services mapped side by side across AWS, Azure, GCP, and OCI, with CLI commands and Terraform resources.
 - **IAM Policy Evaluator** and **Run as**: Allow / Explicit Deny / Implicit Deny with the exact deciding statement.
 - **Multi-user workspaces**: each trainee picks a workspace name and gets a separate simulated account, Terraform files, and progress. An optional PIN protects one workspace, and an optional shared password protects the site.
@@ -93,12 +99,13 @@ Full details are in [`app/README.md`](app/README.md).
 | | AWS | Azure | Google Cloud | Oracle Cloud (OCI) |
 |---|---|---|---|---|
 | Offline HTML simulators | Yes | Yes | Yes | Yes |
-| Interactive web app (`app/`) | **Yes** | **Yes** (optional) | Roadmap | Roadmap |
+| Interactive web app (`app/`) | **Yes** | **Yes** (optional) | **Yes** (optional) | **Yes** (optional) |
 
 The four offline HTML simulators cover **AWS, Azure, GCP, and OCI**. The interactive **Cloud Simulator web app supports all four clouds — AWS, Azure, Google Cloud (GCP), and Oracle Cloud (OCI)** — for hands-on CLI and Terraform work, plus the 4-cloud Cross-Cloud Translator. AWS is on by default; Azure, Google Cloud, and Oracle Cloud can be enabled at install time (`--clouds aws,azure,gcp,oci`) or toggled from the **Updates** dialog in the web UI.
 
 - **30-minute idle workspace auto-suspend and restore:** inactive workspaces automatically pause after 30 minutes (configurable via `--idle-timeout <minutes>`, or `0` to disable) to free simulated resources on shared servers, while preserving all files, lab progress, and PINs — and automatically restore everything when the user returns.
-- **Admin Server Status Dashboard:** optional password-protected (`ADMIN_PASSWORD` / `./install.sh --admin-password`, falling back to `APP_PASSWORD`) view showing active vs. auto-paused workspaces, per-workspace and total disk usage, Terraform concurrency queue depth, installed clouds, idle timeout status, one-click Pause, Resume, and Delete for abandoned workspaces, and authenticated CSV export (`GET /api/admin/export.csv`).
+- **Admin Server Status Dashboard:** optional password-protected (`ADMIN_PASSWORD` / `./install.sh --admin-password`, falling back to `APP_PASSWORD`) view showing active vs. auto-paused workspaces, per-workspace and total disk usage, Terraform concurrency queue depth, installed clouds, idle timeout status, one-click Pause, Resume, and Delete for abandoned workspaces, authenticated CSV export (`GET /api/admin/export.csv`), optional **cohort tags**, and a color-coded **48-Lab + 12-Drill Completion Heatmap** that highlights the most-stuck / lowest-completion labs and can be filtered by cohort.
+- **Per-workspace PINs** and **Ed25519-signed in-app updates** (see Updating above).
 
 ---
 

@@ -1,7 +1,7 @@
 const fs=require('fs');const r=f=>fs.readFileSync(__dirname+'/'+f,'utf8');
-const js=['core.js','web.js','kql.js','scenarios.js','ui.js','webui.js','iac.js','labs.js','v12.js','boot.js'].map(r).join('\n').replace(/<\/script/gi,'<\\/script');
+const js=['core.js','web.js','kql.js','scenarios.js','ui.js','webui.js','iac.js','labs.js','v12.js','boot.js','csx-extras.js'].map(r).join('\n').replace(/<\/script/gi,'<\\/script');
 fs.writeFileSync(__dirname+'/../azure-simulator.html',`<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-cloud="azure">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
