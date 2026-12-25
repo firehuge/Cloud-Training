@@ -1,6 +1,7 @@
 import { esc } from './canvas.js';
 import { cloudOf, labName } from './clouds.js';
 import { EXAMS, QUESTIONS } from './questions.js';
+import { downloadReport } from './report.js';
 
 // Guided courses: numbered modules that mix reading, hands-on labs and practice checkpoints.
 // A reading step counts as done once you have tried a practice question on that exam in the same topic.
@@ -65,6 +66,15 @@ export const COURSES = [
       { title: 'Identity side by side', steps: [lab('lab4', 'AWS: IAM roles'), lab('azure-lab5', 'Azure: managed identity'), lab('gcp-lab5', 'Google Cloud: service accounts'), lab('oci-lab5', 'Oracle Cloud: compartments and policies')] },
       { title: 'Checkpoint', steps: [check('pca', 4, 'Answer 4 Professional Cloud Architect questions correctly'), check('ocia', 4, 'Answer 4 OCI Architect Associate questions correctly'), check('az104', 3, 'Answer 3 Azure Administrator questions correctly')] },
     ] },
+  { id: 'finops', title: 'FinOps & Cloud Cost Optimization', level: 'Intermediate', minutes: 240, clouds: ['aws', 'azure', 'gcp', 'oci'],
+    summary: 'FinOps principles, personas, tagging, showback and chargeback, commitment discounts and waste cleanup, then FOCUS columns for comparing cost across clouds.',
+    modules: [
+      { title: 'Understand usage, cost and allocation', steps: [notes('focp', 'finops', 'FinOps principles, personas, domains and the Inform, Optimize and Operate phases'), notes('focp', 'allocation', 'Tagging, cost allocation, showback and chargeback'), lab('lab2', 'Store files and see how storage lifecycle affects cost')] },
+      { title: 'Optimize usage and remove waste', steps: [notes('focp', 'billing', 'Commitment discounts, anomaly detection and idle cleanup'), notes('focp', 'storage', 'Lifecycle rules for data that is no longer read'), notes('focp', 'compute', 'Rightsizing and scheduling idle servers'), lab('gcp-lab2', 'Google Cloud: object versions and lifecycle'), lab('lab6', 'Multi-tier build, drift and clean destroy')] },
+      { title: 'Lifecycle and cleanup on the other clouds', steps: [lab('azure-lab11', 'Azure: Terraform drift and safe lifecycle changes'), lab('gcp-lab11', 'Google Cloud: Terraform state, drift and clean teardown'), lab('oci-lab11', 'Oracle Cloud: Terraform lifecycle and resource convergence'), lab('oci-lab5', 'Oracle Cloud: compartments and policies for cost ownership')] },
+      { title: 'FOCUS: one cost schema for every cloud', steps: [notes('focus', 'focus', 'FOCUS cost columns, charge and pricing classes, time windows and resource taxonomy'), notes('focus', 'allocation', 'Normalized tags across AWS, Azure, Google Cloud and OCI billing exports')] },
+      { title: 'Checkpoint', steps: [check('focp', 6, 'Answer 6 FinOps Practitioner questions correctly'), check('focus', 6, 'Answer 6 FOCUS Analyst questions correctly')] },
+    ] },
 ];
 
 const CLOUD_LABEL = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', oci: 'Oracle Cloud' };
@@ -92,8 +102,8 @@ export function courseProgress(course, { labs = [], answers = {}, clouds = ['aws
   return { steps, done, total: counted.length, percent: counted.length ? Math.round((100 * done) / counted.length) : 0 };
 }
 
-/** The Courses view: six guided courses with live progress and buttons that open labs, notes and exams. */
-export function coursesPage(el, { api, guard, openLab, openNotes, openExam, openSheet, clouds }) {
+/** The Courses view: seven guided courses with live progress and buttons that open labs, notes and exams. */
+export function coursesPage(el, { api, guard, openLab, openNotes, openExam, openSheet, clouds, openRosetta, workspace }) {
   let data = { labs: [], exam: { answers: {} } }, open = readOpen();
   function readOpen() { try { return localStorage.getItem('cptCourse') ?? COURSES[0].id; } catch { return COURSES[0].id; } }
   const enabled = () => clouds?.() || ['aws'];
@@ -120,12 +130,14 @@ export function coursesPage(el, { api, guard, openLab, openNotes, openExam, open
   }
 
   function draw() {
-    el.innerHTML = `<div class="certHead"><h2>Courses</h2><p class="dim">Guided paths that mix study notes, hands-on labs and practice questions. Progress comes from your lab and Cert Prep results in this workspace. A reading step counts as done once you have tried a practice question on that exam topic.</p></div><div class="courses">${COURSES.map(card).join('')}</div>`;
+    el.innerHTML = `<div class="certHead"><h2>Courses</h2><div class="row courseTools"><button type="button" id="rosettaOpen" class="ghost">Rosetta Stone</button><button type="button" id="exportReport" class="ghost">Export Progress Report</button></div><p class="dim">Guided paths that mix study notes, hands-on labs and practice questions. Progress comes from your lab and Cert Prep results in this workspace. A reading step counts as done once you have tried a practice question on that exam topic.</p></div><div class="courses">${COURSES.map(card).join('')}</div>`;
     for (const b of el.querySelectorAll('[data-toggle]')) b.onclick = () => { open = open === b.dataset.toggle ? '' : b.dataset.toggle; try { localStorage.setItem('cptCourse', open); } catch {} draw(); };
     for (const b of el.querySelectorAll('[data-course-lab]')) b.onclick = guard(() => openLab(b.dataset.courseLab));
     for (const b of el.querySelectorAll('[data-course-notes]')) b.onclick = () => openNotes(b.dataset.courseNotes, b.dataset.topic);
     for (const b of el.querySelectorAll('[data-course-exam]')) b.onclick = () => openExam(b.dataset.courseExam);
     for (const b of el.querySelectorAll('[data-course-sheet]')) b.onclick = () => openSheet();
+    const rb = el.querySelector('#rosettaOpen'); if (rb) rb.onclick = () => openRosetta?.();
+    const eb = el.querySelector('#exportReport'); if (eb) eb.onclick = guard(() => downloadReport(data, workspace?.() || 'workspace', enabled()));
   }
   return { show: guard(async () => { data = await api('/progress'); draw(); }) };
 }

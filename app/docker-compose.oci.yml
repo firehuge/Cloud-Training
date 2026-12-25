@@ -5,6 +5,8 @@ services:
     # Pinned: the labs use only what was tested against this version.
     image: floci/floci-oci:0.9.1
     restart: unless-stopped
+    # Its start script begins as root only to drop privileges with chroot, which cap_drop: [ALL] blocks.
+    user: "1001:0"
     # No ports on purpose. It has no login, so only the web container can reach it, and it cannot reach the internet.
     networks: [oci]
     environment:
@@ -29,7 +31,7 @@ services:
       context: .
       args:
         INSTALL_OCI: "1"
-    image: cloud-packet-tracer-web:2.8.0-oci
+    image: cloud-packet-tracer-web:2.9.0-oci
     environment:
       OCI_ENABLED: "1"
       OCI_ENDPOINT: http://floci-oci:4599

@@ -114,3 +114,17 @@ Added a lightweight **Admin Server Status Dashboard** for shared multi-user serv
 - **Live server & workspace visibility:** shows active vs. auto-paused/busy/empty workspace counts, Terraform concurrency queue depth (`running / queued / max`), total and per-workspace disk usage, Node memory, idle timeout configuration, installed clouds, status filters, search, and manual refresh.
 - **One-click workspace management:** admins can **Pause** active workspaces, **Resume** paused workspaces, or **Delete** abandoned workspaces (with inline 2-step confirmation; frees deployed simulator resources first and refuses while a command is running).
 - **Verification:** 80/80 unit tests (including 8 new admin auth, metrics, and action tests), 39/39 headless Chrome Admin UI tests (0 console errors, 0 external requests), 126/126 Courses & Certs UI tests, 97/97 Updates & PIN UI tests (1280px header fit verified), 39/39 idle-suspend UI tests, and clean `bash -n` / `shellcheck -x` on `app/install.sh`.
+
+## Phase 2 — Cloud Simulator v2.9 (2026-12-25)
+Added **FinOps & FOCUS Cert Prep + Guided Course**, the **Cross-Cloud Rosetta Stone & CLI Cheat Sheet**, **Printable Progress Reports & Admin CSV Export**, and **multi-cloud installer/OCI container fixes** caught during Rocky Linux 9 live testing.
+- **FinOps & Cloud Cost Optimization (`FinOps` tab in Cert Prep + 7th Guided Course):**
+  - Added two new original 24-question Cert Prep tracks with per-option explanations and dedicated study notes: **FinOps Certified Practitioner (`FOCP`)** and **FinOps Certified FOCUS Analyst (`FOCUS`)**, bringing the question bank to **501 original questions across 20 exams**.
+  - Added the 7th Guided Course (*FinOps & Cloud Cost Optimization*) linking FinOps/FOCUS study notes, storage/lifecycle/tagging labs, and both practice exams.
+- **Cross-Cloud Rosetta Stone & CLI Cheat Sheet:** searchable, category-filtered 27-row side-by-side reference comparing **AWS, Azure, Google Cloud, and Oracle Cloud** services, real CLI commands (`aws`, `az`, `gcloud`, `oci`), and Terraform resources with one-click Copy buttons, reachable from the Courses and Progress views without crowding the top bar.
+- **Printable Progress Reports & Admin CSV Export:**
+  - Learners can export a self-contained printable HTML summary (`cloud-simulator-progress-<workspace>.html`) of completed labs, Guided Courses, and Cert Prep readiness with zero external requests.
+  - Admins can export workspace stats as RFC-4180 CSV (`GET /api/admin/export.csv`, auth-protected with spreadsheet formula-injection neutralization) directly from the Admin dashboard.
+- **Multi-cloud installer & OCI container fixes (verified on Rocky Linux 9):**
+  - Fixed `app/install.sh` multi-cloud compose filename construction (`docker-compose.${EXTRA#-}.yml` instead of `docker-compose-azure-gcp.yml`), added `docker-compose.azure-gcp.yml` to `ALL_FILES`, and updated `--all-clouds` to include `oci`.
+  - Added `user: "1001:0"` to `floci-oci` in `app/docker-compose.oci.yml` so `floci-oci` boots cleanly under `cap_drop: [ALL]` alongside AWS, Azure, and GCP.
+- **Verification:** 86/86 unit tests, 22/22 `ui-v29.mjs` (0 console errors, 0 external requests), 39/39 `ui-admin.mjs`, 137/137 `ui-courses-certs.mjs`, 97/97 `ui-updates-pin.mjs` (single-row header verified at 1024/1280/1920px), 39/39 `ui-idle-suspend.mjs`, clean `bash -n` / `shellcheck -x` on `app/install.sh`, and all 4 cloud containers verified healthy together on Rocky Linux 9.

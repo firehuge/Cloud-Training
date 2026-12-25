@@ -207,7 +207,7 @@ test('S3 from a private server needs an endpoint and IAM', () => {
 // ---------- exam content ----------
 const { QUESTIONS, EXAMS, TOPICS } = await import('../public/questions.js');
 const core = await import('../public/exam-core.js'), { ROWS } = await import('../public/crosscloud.js'), { NOTES, AZURE_NOTES, GCP_NOTES } = await import('../public/study.js'), { LABS } = await import('../server/labs.js'), { AZURE_LABS } = await import('../server/labs-azure.js'), { GCP_LABS } = await import('../server/labs-gcp.js'), { OCI_LABS } = await import('../server/labs-oci.js'), { OCI_NOTES } = await import('../public/study.js');
-const labsOf = (cloud) => ({ aws: LABS, azure: AZURE_LABS, gcp: GCP_LABS, oci: OCI_LABS, terraform: [...LABS, ...AZURE_LABS, ...GCP_LABS, ...OCI_LABS] })[cloud], notesOf = (cloud) => ({ aws: NOTES, azure: AZURE_NOTES, gcp: GCP_NOTES, oci: OCI_NOTES })[cloud];
+const labsOf = (cloud) => ({ aws: LABS, azure: AZURE_LABS, gcp: GCP_LABS, oci: OCI_LABS, terraform: [...LABS, ...AZURE_LABS, ...GCP_LABS, ...OCI_LABS], finops: [...LABS, ...AZURE_LABS, ...GCP_LABS, ...OCI_LABS] })[cloud], notesOf = (cloud) => ({ aws: NOTES, azure: AZURE_NOTES, gcp: GCP_NOTES, oci: OCI_NOTES })[cloud];
 test('question bank is complete and consistent', () => {
   assert.ok(QUESTIONS.length >= 40); assert.equal(new Set(QUESTIONS.map((q) => q.id)).size, QUESTIONS.length); assert.equal(new Set(QUESTIONS.map((q) => q.text)).size, QUESTIONS.length);
   for (const q of QUESTIONS) {
@@ -655,8 +655,8 @@ test('the cloud list allows AWS plus any subset of Azure, Google Cloud and Oracl
 // ---------- specialty exams and guided courses (v2.6.0) ----------
 const { COURSES, courseProgress } = await import('../public/courses.js'), { EXAM_NOTES } = await import('../public/study.js');
 const ALL_LAB_IDS = new Set([...LABS, ...AZURE_LABS, ...GCP_LABS, ...OCI_LABS].map((l) => l.id));
-test('eighteen exams and 453 original questions, with valid specialty content', () => {
-  assert.equal(Object.keys(EXAMS).length, 18); assert.ok(QUESTIONS.length >= 453);
+test('twenty exams and 501 original questions, with valid specialty content', () => {
+  assert.equal(Object.keys(EXAMS).length, 20); assert.equal(QUESTIONS.length, 501);
   for (const e of ['tf003', 'soa', 'ans', 'scs', 'az700', 'az500', 'pcne', 'pcse', 'ocinet', 'ocisec']) {
     assert.ok(EXAMS[e], e); assert.equal(core.questionsFor(e).length, 24, e);
     assert.equal(EXAMS[e].domains.reduce((n, d) => n + d.weight, 0), 100, e);
@@ -672,8 +672,8 @@ test('eighteen exams and 453 original questions, with valid specialty content', 
   assert.deepEqual(['ocinet', 'ocisec'].map((e) => EXAMS[e].cloud), ['oci', 'oci']);
   for (const q of QUESTIONS) { assert.ok(q.options.length >= 4, q.id); assert.ok(q.options.every(([a, b]) => a && b.length > 15), q.id); }
 });
-test('six guided courses point at real labs and exams, and progress follows lab and cert results', () => {
-  assert.equal(COURSES.length, 6); assert.equal(new Set(COURSES.map((c) => c.id)).size, 6);
+test('seven guided courses point at real labs and exams, and progress follows lab and cert results', () => {
+  assert.equal(COURSES.length, 7); assert.equal(new Set(COURSES.map((c) => c.id)).size, 7);
   for (const c of COURSES) {
     assert.ok(c.level && c.minutes > 0 && c.summary && c.modules.length >= 3, c.id);
     for (const m of c.modules) for (const s of m.steps) {
@@ -998,4 +998,110 @@ test('install.sh --admin-password writes ADMIN_PASSWORD to .env, keeps other lin
   const text = fs.readFileSync(path.join(dir, '.env'), 'utf8');
   assert.match(text, /^APP_PASSWORD=keep$/m); assert.match(text, /^ADMIN_PASSWORD="a b#c"$/m); assert.equal((text.match(/^ADMIN_PASSWORD=/gm) || []).length, 1);
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ---------- FinOps, Rosetta Stone and reports (v2.9.0) ----------
+const rosetta = await import('../public/rosetta.js');
+const report = await import('../public/report.js');
+
+test('FOCP and FOCUS exams have 24 questions, domain weights of 100 and matching study notes', () => {
+  for (const e of ['focp', 'focus']) {
+    assert.ok(EXAMS[e], e);
+    assert.equal(EXAMS[e].cloud, 'finops', e);
+    assert.equal(core.questionsFor(e).length, 24, e);
+    assert.equal(EXAMS[e].domains.reduce((n, d) => n + d.weight, 0), 100, e);
+    assert.ok(EXAM_NOTES[e], `notes for ${e}`);
+    const topics = new Set(core.questionsFor(e).map((q) => q.topic));
+    assert.deepEqual(Object.keys(EXAM_NOTES[e]).sort(), [...topics].sort(), e);
+    for (const n of Object.values(EXAM_NOTES[e])) {
+      assert.ok(n.points.length >= 1, e);
+      for (const l of n.labs) assert.ok(ALL_LAB_IDS.has(l), l);
+    }
+    for (const q of core.questionsFor(e)) {
+      assert.ok(q.options.length >= 4, q.id);
+      assert.ok(q.options.every(([a, b]) => a && b.length > 15), q.id);
+    }
+  }
+  assert.equal(EXAMS.focp.code, 'FOCP');
+  assert.equal(EXAMS.focus.code, 'FOCUS');
+  assert.deepEqual(EXAMS.focp.domains.map((d) => d.id), ['understand', 'value', 'optimize', 'manage']);
+});
+
+test('the seventh guided course links FinOps notes, labs and both practice exams', () => {
+  const c = COURSES.find((x) => x.id === 'finops');
+  assert.ok(c);
+  assert.match(c.title, /FinOps/);
+  const steps = c.modules.flatMap((m) => m.steps);
+  assert.ok(steps.some((s) => s.kind === 'notes' && s.exam === 'focp'));
+  assert.ok(steps.some((s) => s.kind === 'notes' && s.exam === 'focus'));
+  assert.ok(steps.some((s) => s.kind === 'lab'));
+  assert.ok(steps.some((s) => s.kind === 'exam' && s.exam === 'focp'));
+  assert.ok(steps.some((s) => s.kind === 'exam' && s.exam === 'focus'));
+  const empty = courseProgress(c, { labs: [], answers: {}, clouds: ['aws', 'azure', 'gcp', 'oci'] });
+  assert.equal(empty.done, 0);
+  assert.ok(empty.total > 0);
+});
+
+test('Rosetta Stone covers every category on all four clouds with CLI and Terraform', () => {
+  assert.ok(rosetta.CATEGORIES.length >= 6);
+  assert.ok(rosetta.ROSETTA.length >= 20);
+  for (const cat of rosetta.CATEGORIES) assert.ok(rosetta.ROSETTA.some((r) => r.category === cat), cat);
+  for (const r of rosetta.ROSETTA) {
+    for (const cloud of ['aws', 'azure', 'gcp', 'oci']) {
+      assert.ok(r[cloud]?.service, `${r.job} ${cloud} service`);
+      assert.ok(r[cloud]?.cli, `${r.job} ${cloud} cli`);
+      assert.ok(r[cloud]?.terraform, `${r.job} ${cloud} terraform`);
+    }
+  }
+  const jobs = rosetta.ROSETTA.map((r) => r.job).join(' | ');
+  for (const word of ['Private network', 'Subnet', 'Reserved public IP', 'Firewall', 'Functions', 'TLS', 'Secrets', 'billing export']) assert.match(jobs, new RegExp(word, 'i'));
+});
+
+test('progress report HTML is self-contained and names the workspace', () => {
+  const html = report.progressReportHtml({
+    labs: [{ id: 'lab1', cloud: 'aws', title: 'Your first VPC', done: true }, { id: 'azure-lab1', cloud: 'azure', title: 'Resource group', done: false }],
+    completed: 1,
+    exam: { answers: {}, readiness: Object.fromEntries(Object.keys(EXAMS).map((k) => [k, { percent: 0, tried: 0, total: 24, verdict: 'Not started' }])) },
+  }, 'trainee1', ['aws', 'azure', 'gcp', 'oci']);
+  assert.match(html, /<!doctype html>/i);
+  assert.match(html, /trainee1/);
+  assert.match(html, /FinOps/);
+  assert.match(html, /@media print/);
+  assert.doesNotMatch(html, /https?:\/\//);
+  assert.doesNotMatch(html, /<link /i);
+});
+
+test('CSV cells are quoted and formula prefixes are neutralized', () => {
+  assert.equal(admin.csvCell('plain'), 'plain');
+  assert.equal(admin.csvCell('a,b'), '"a,b"');
+  assert.equal(admin.csvCell('say "hi"'), '"say ""hi"""');
+  for (const v of ['=1+1', '+cmd', '-2', '@sum', '\tx']) assert.equal(admin.csvCell(v), "'" + v, JSON.stringify(v));
+  assert.equal(admin.csvCell('\rx'), '"\'\rx"');
+  const csv = admin.workspacesCsv([{ id: '=evil', state: 'active', hasPin: false, lastActivityAt: null, idleMinutes: null, diskBytes: 12, clouds: ['aws', 'azure'], completedLabs: 2 }]);
+  assert.match(csv, /^workspace_id,state,has_pin,last_activity_at,idle_minutes,disk_bytes,clouds,completed_labs\r\n/);
+  assert.match(csv, /'=evil/);
+});
+
+test('admin CSV export is off with the dashboard, needs a session, and downloads workspace rows', async () => {
+  const off = await adminServer();
+  try {
+    const x = await fetch(off.base + '/api/admin/export.csv');
+    assert.equal(x.status, 403);
+  } finally { await off.stop(); }
+
+  const s = await adminServer({ ADMIN_PASSWORD: 'adm-secret' });
+  try {
+    assert.equal((await fetch(s.base + '/api/admin/export.csv')).status, 401);
+    const login = await s.call('/api/admin/login', { method: 'POST', body: { password: 'adm-secret' } });
+    const cookie = cookieOf(login.setCookie);
+    fs.mkdirSync(path.join(s.dir, 'ws', 'alpha'), { recursive: true });
+    const r = await fetch(s.base + '/api/admin/export.csv', { headers: { cookie } });
+    assert.equal(r.status, 200);
+    assert.match(r.headers.get('content-type') || '', /text\/csv;\s*charset=utf-8/i);
+    assert.equal(r.headers.get('content-disposition'), 'attachment; filename="cloud-simulator-workspaces.csv"');
+    const text = await r.text();
+    const lines = text.trim().split(/\r?\n/);
+    assert.equal(lines[0], 'workspace_id,state,has_pin,last_activity_at,idle_minutes,disk_bytes,clouds,completed_labs');
+    assert.ok(lines.some((l) => l.startsWith('alpha,')), text);
+  } finally { await s.stop(); }
 });

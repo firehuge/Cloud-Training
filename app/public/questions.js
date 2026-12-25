@@ -1,4 +1,5 @@
 import { SPECIALTY_EXAMS, addSpecialtyQuestions } from './questions-specialty.js';
+import { FINOPS_EXAMS, addFinOpsQuestions } from './questions-finops.js';
 // The practice bank for Cert Prep. Every option has its own explanation, because knowing why the
 // others are wrong is most of the exam. Written for this app: these are not real exam questions.
 export const EXAMS = {
@@ -29,7 +30,7 @@ export const EXAMS = {
     { id: 'identity', name: 'Identity and access', weight: 20 }, { id: 'network', name: 'Networking', weight: 30 },
     { id: 'compute', name: 'Compute', weight: 20 }, { id: 'storage', name: 'Storage', weight: 15 }, { id: 'balance', name: 'Load balancing and databases', weight: 15 }] },
 };
-export const TOPICS = { billing: 'Billing and pricing', shared: 'Shared responsibility', wellarch: 'Well-Architected', storage: 'Storage tiers and lifecycle', databases: 'Managed databases', network: 'Networking and hybrid', security: 'IAM and security', serverless: 'Serverless and decoupling', dr: 'Disaster recovery', basics: 'Cloud basics and service types', governance: 'Governance and infrastructure as code', compute: 'Virtual machines and web apps', monitor: 'Monitoring and backup', terraform: 'Terraform and infrastructure as code' };
+export const TOPICS = { finops: 'FinOps framework and practice', allocation: 'Tagging, allocation and showback', focus: 'FOCUS cost and usage data', billing: 'Billing and pricing', shared: 'Shared responsibility', wellarch: 'Well-Architected', storage: 'Storage tiers and lifecycle', databases: 'Managed databases', network: 'Networking and hybrid', security: 'IAM and security', serverless: 'Serverless and decoupling', dr: 'Disaster recovery', basics: 'Cloud basics and service types', governance: 'Governance and infrastructure as code', compute: 'Virtual machines and web apps', monitor: 'Monitoring and backup', terraform: 'Terraform and infrastructure as code' };
 
 const list = [];
 /** right and wrong are lists of [answer, why]. */
@@ -735,5 +736,6 @@ q("ocia-24", "identity", "security", "oci-lab5", "Which TWO are good habits for 
   [["Give every group manage all-resources in tenancy","That is far more access than most groups need."],["Put API keys in a public bucket","That exposes the keys."]]);
 
 addSpecialtyQuestions(q);
-Object.assign(EXAMS, SPECIALTY_EXAMS);
+addFinOpsQuestions(q);
+Object.assign(EXAMS, SPECIALTY_EXAMS, FINOPS_EXAMS);
 export const QUESTIONS = list;

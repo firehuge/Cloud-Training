@@ -6,6 +6,7 @@ import { progressPage } from './progress.js';
 import { coursesPage } from './courses.js';
 import { updatesWindow } from './updates.js';
 import { adminWindow } from './admin.js';
+import { rosettaWindow } from './rosetta.js';
 import { parseCidr, overlaps, contains, splitCidr, intToIp, nextFree } from './cidr.js';
 
 const $ = (id) => document.getElementById(id), store = localStorage;
@@ -494,8 +495,8 @@ const tools = { api, guard, confirmBox, toast, openLab };
 const cert = certPage($('certView'), tools);
 const iam = iamPage($('iamView'), { ...tools, project: () => S.project, runAs: (id) => { setRunAs(id); $('cmd').focus(); } });
 const openIam = (preset) => { setView('iam', preset); };
-const courses = coursesPage($('coursesView'), { ...tools, openNotes: (exam) => { cert.openNotes(exam); setView('cert'); }, openExam: (e) => { cert.openExam(e); setView('cert'); }, openSheet: () => { cert.openSheet(); setView('cert'); }, clouds: () => S.info?.clouds || ['aws'] });
-const progress = progressPage($('progressView'), { ...tools, workspace: () => S.ws || 'main', openExam: (e) => { cert.openExam(e); setView('cert'); }, imported: async () => { S.files = []; S.results = {}; cert.reset(); iam.reset(); await boot(); setView('progress'); } });
+const courses = coursesPage($('coursesView'), { ...tools, openNotes: (exam) => { cert.openNotes(exam); setView('cert'); }, openExam: (e) => { cert.openExam(e); setView('cert'); }, openSheet: () => { cert.openSheet(); setView('cert'); }, openRosetta: () => rosetta.open(), workspace: () => S.ws || 'main', clouds: () => S.info?.clouds || ['aws'] });
+const progress = progressPage($('progressView'), { ...tools, workspace: () => S.ws || 'main', openExam: (e) => { cert.openExam(e); setView('cert'); }, imported: async () => { S.files = []; S.results = {}; cert.reset(); iam.reset(); await boot(); setView('progress'); }, openRosetta: () => rosetta.open() });
 
 // ---------- shell ----------
 function setView(v, preset) {
@@ -638,4 +639,5 @@ drawPalette(); side('labs'); setView('build');
 write('Real terraform and cloud CLI commands run here, against your simulated account. Type help to see what is available.', 'dim');
 updatesWindow($('updatesButton'), $('updates'), { api });
 adminWindow($('adminButton'), $('admin'));
+const rosetta = rosettaWindow($('rosetta'));
 if (S.ws) boot(); else workspaceDialog(true);

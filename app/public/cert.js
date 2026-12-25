@@ -8,8 +8,8 @@ import { ROWS, CERTS } from './crosscloud.js';
 const store = localStorage, byId = new Map(QUESTIONS.map((q) => [q.id, q])), LETTER = 'ABCDEF';
 const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 const CLOUDS = { aws: 'AWS', azure: 'Azure', gcp: 'Google Cloud', oci: 'Oracle Cloud' };
-const TRACKS = { ...CLOUDS, terraform: 'Terraform' };
-const PUBLISHER = { aws: 'AWS', azure: 'Microsoft', gcp: 'Google', oci: 'Oracle', terraform: 'HashiCorp' };
+const TRACKS = { ...CLOUDS, terraform: 'Terraform', finops: 'FinOps' };
+const PUBLISHER = { aws: 'AWS', azure: 'Microsoft', gcp: 'Google', oci: 'Oracle', terraform: 'HashiCorp', finops: 'The FinOps Foundation' };
 
 /** Cert Prep: practice questions, study notes and the cross-cloud translator. */
 export function certPage(el, { api, guard, openLab, confirmBox }) {
@@ -74,7 +74,7 @@ export function certPage(el, { api, guard, openLab, confirmBox }) {
 
   function draw() {
     const inMock = !!V.mock;
-    el.innerHTML = `<div class="certHead"><h2>Cert Prep</h2><div class="seg" role="tablist">${[['practice', 'Practice'], ['notes', 'Study notes'], ['sheet', 'Cross-cloud translator']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${V.tab === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>${V.tab !== 'sheet' ? `<div class="seg" aria-label="Cloud of the exams">${[['aws', 'AWS'], ['azure', 'Azure'], ['gcp', 'Google Cloud'], ['oci', 'Oracle Cloud'], ['terraform', 'Terraform']].map(([k, t]) => `<button data-track="${k}" aria-pressed="${track() === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>` : ''}${V.tab === 'practice' || V.tab === 'notes' ? `<div class="seg" aria-label="Exam">${examsOf(track()).map(([k, e]) => `<button data-exam="${k}" aria-pressed="${V.exam === k}" ${inMock ? 'disabled' : ''}>${e.name} ${e.code}</button>`).join('')}</div>` : ''}</div>${V.tab === 'practice' ? (V.mock ? mockView() : V.result ? resultView() : practice()) : V.tab === 'notes' ? notes() : sheet()}`;
+    el.innerHTML = `<div class="certHead"><h2>Cert Prep</h2><div class="seg" role="tablist">${[['practice', 'Practice'], ['notes', 'Study notes'], ['sheet', 'Cross-cloud translator']].map(([k, t]) => `<button role="tab" data-tab="${k}" aria-selected="${V.tab === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>${V.tab !== 'sheet' ? `<div class="seg" aria-label="Cloud of the exams">${[['aws', 'AWS'], ['azure', 'Azure'], ['gcp', 'Google Cloud'], ['oci', 'Oracle Cloud'], ['terraform', 'Terraform'], ['finops', 'FinOps']].map(([k, t]) => `<button data-track="${k}" aria-pressed="${track() === k}" ${inMock ? 'disabled' : ''}>${t}</button>`).join('')}</div>` : ''}${V.tab === 'practice' || V.tab === 'notes' ? `<div class="seg" aria-label="Exam">${examsOf(track()).map(([k, e]) => `<button data-exam="${k}" aria-pressed="${V.exam === k}" ${inMock ? 'disabled' : ''}>${e.name} ${e.code}</button>`).join('')}</div>` : ''}</div>${V.tab === 'practice' ? (V.mock ? mockView() : V.result ? resultView() : practice()) : V.tab === 'notes' ? notes() : sheet()}`;
     wire();
   }
   const on = (sel, fn) => { for (const b of el.querySelectorAll(sel)) b.onclick = guard(() => fn(b)); };

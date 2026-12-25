@@ -66,7 +66,7 @@ export function adminWindow(button, dlg) {
     const table = `<div class="adminTableWrap"><table class="adminTable" id="adminTable"><thead><tr><th>Workspace</th><th>State</th><th>PIN</th><th>Last active</th><th>Disk</th><th>Clouds</th><th>Labs</th><th>Actions</th></tr></thead><tbody>
       ${rows.map((w) => `<tr data-ws="${esc(w.id)}" data-state="${esc(w.state)}"><td class="mono">${esc(w.id)}</td><td><span class="state st-${esc(w.state)}">${esc(STATE_NAME[w.state] || w.state)}</span></td><td>${w.hasPin ? '<span class="pinBadge">PIN</span>' : '<span class="dim">none</span>'}</td><td>${ago(w)}</td><td>${bytes(w.diskBytes)}</td><td>${w.clouds.length ? w.clouds.map((x) => `<span class="cloudTag">${esc(CLOUD_SHORT[x] || x)}</span>`).join(' ') : '<span class="dim">none</span>'}</td><td>${w.completedLabs}</td><td class="rowActions">${actions(w)}</td></tr>`).join('')}
       ${rows.length ? '' : `<tr><td colspan="8" class="dim" id="adminNoRows">${s.workspaces.length ? 'No workspaces match.' : 'No workspaces yet.'}</td></tr>`}</tbody></table></div>`;
-    return `${cards}<div class="adminTools"><div class="pills" role="group" aria-label="Filter by state">${pills}</div><input type="search" id="adminSearch" placeholder="Search workspaces" aria-label="Search workspaces" value="${esc(search)}" autocomplete="off"><span class="grow"></span><button type="button" id="adminRefresh" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing...' : 'Refresh'}</button><button type="button" class="ghost" id="adminSignOut">Sign out</button></div>
+    return `${cards}<div class="adminTools"><div class="pills" role="group" aria-label="Filter by state">${pills}</div><input type="search" id="adminSearch" placeholder="Search workspaces" aria-label="Search workspaces" value="${esc(search)}" autocomplete="off"><span class="grow"></span><button type="button" id="adminExport" title="Download workspace status as CSV">Export CSV</button><button type="button" id="adminRefresh" ${loading ? 'disabled' : ''}>${loading ? 'Refreshing...' : 'Refresh'}</button><button type="button" class="ghost" id="adminSignOut">Sign out</button></div>
       ${note ? `<p class="warn" role="status" id="adminNote">${esc(note)}</p>` : ''}${table}<div class="actions"><button type="button" class="ghost" data-close>Close</button></div>`;
   }
 
@@ -97,6 +97,19 @@ export function adminWindow(button, dlg) {
     const box = dlg.querySelector('#adminSearch');
     if (box) box.oninput = () => { search = box.value; const pos = box.selectionStart; draw(); const again = dlg.querySelector('#adminSearch'); again.focus(); again.setSelectionRange(pos, pos); };
     on('#adminRefresh', () => () => refresh());
+    on('#adminExport', () => async () => {
+      try {
+        const r = await fetch('/api/admin/export.csv', { credentials: 'same-origin', headers: { 'x-admin': '1' } });
+        if (!r.ok) { const data = await r.json().catch(() => ({})); throw Object.assign(new Error(data.error || `The server answered ${r.status}.`), { status: r.status }); }
+        const url = URL.createObjectURL(await r.blob()), a = document.createElement('a');
+        a.href = url; a.download = 'cloud-simulator-workspaces.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(url), 5000);
+        note = 'Downloaded cloud-simulator-workspaces.csv.'; draw();
+      } catch (e) {
+        note = e.message;
+        if (e.status === 401 || e.status === 403) { status = null; if (cfg) cfg.authenticated = false; }
+        draw();
+      }
+    });
     on('#adminSignOut', () => async () => {
       try { await call('/logout', { method: 'POST' }); } catch { /* already signed out */ }
       status = null; note = ''; confirmDelete = '';

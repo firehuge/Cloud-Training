@@ -142,7 +142,7 @@ while [ $# -gt 0 ]; do
     --no-docker-sock) NO_SOCK=1; shift ;;
     --clouds)        need_arg "$1" $#; CLOUDS="$2"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure,gcp."; shift 2 ;;
     --clouds=*)      CLOUDS="${1#*=}"; [ -n "$CLOUDS" ] || fail "--clouds needs a value, for example aws,azure,gcp."; shift ;;
-    --all-clouds)    CLOUDS="aws,azure,gcp"; shift ;;
+    --all-clouds)    CLOUDS="aws,azure,gcp,oci"; shift ;;
     --install-deps)  DEPS=yes; shift ;;
     --no-install-deps) DEPS=no; shift ;;
     --keep-settings) KEEP=1; shift ;;
@@ -252,8 +252,9 @@ EXTRA=""
 [ "$GCP" -eq 0 ] || EXTRA="$EXTRA-gcp"
 [ "$OCI" -eq 0 ] || EXTRA="$EXTRA-oci"
 if [ $((AZURE + GCP + OCI)) -ge 2 ]; then
-  WEB_IMAGE="$(image_of "docker-compose${EXTRA}.yml" web)"
-  BUILD_FILES+=(-f "docker-compose${EXTRA}.yml")
+  EXTRA="${EXTRA#-}"
+  WEB_IMAGE="$(image_of "docker-compose.${EXTRA}.yml" web)"
+  BUILD_FILES+=(-f "docker-compose.${EXTRA}.yml")
 fi
 
 # ---------- bundle (internet-connected computer) ----------
@@ -346,7 +347,7 @@ install_updater() {
 }
 
 # ---------- uninstall ----------
-ALL_FILES=(-f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml -f docker-compose.azure.yml -f docker-compose.gcp.yml -f docker-compose.oci.yml -f docker-compose.azure-oci.yml -f docker-compose.gcp-oci.yml -f docker-compose.azure-gcp-oci.yml)
+ALL_FILES=(-f docker-compose.yml -f docker-compose.tls.yml -f docker-compose.no-sock.yml -f docker-compose.azure.yml -f docker-compose.gcp.yml -f docker-compose.oci.yml -f docker-compose.azure-gcp.yml -f docker-compose.azure-oci.yml -f docker-compose.gcp-oci.yml -f docker-compose.azure-gcp-oci.yml)
 [ ! -f docker-compose.tls-no-http.yml ] || ALL_FILES+=(-f docker-compose.tls-no-http.yml)
 if [ "$UNINSTALL" -eq 1 ]; then
   say "Stopping and removing Cloud Simulator containers"
@@ -549,7 +550,8 @@ if [ $((AZURE + GCP + OCI)) -ge 2 ]; then
   [ "$AZURE" -eq 0 ] || NAME="$NAME-azure"
   [ "$GCP" -eq 0 ] || NAME="$NAME-gcp"
   [ "$OCI" -eq 0 ] || NAME="$NAME-oci"
-  COMPOSE+=(-f "docker-compose${NAME}.yml")
+  NAME="${NAME#-}"
+  COMPOSE+=(-f "docker-compose.${NAME}.yml")
 fi
 {
   echo "# Written by install.sh. Used by --uninstall and --keep-settings."

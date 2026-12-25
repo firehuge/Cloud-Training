@@ -1,4 +1,4 @@
-// Cert Prep with 18 exams and the Guided Courses view, in headless Chrome.
+// Cert Prep with 20 exams and the Guided Courses view, in headless Chrome.
 // It starts its own local server (no Docker or cloud simulators needed):
 //   CHROME=/usr/bin/google-chrome SHOTS=/tmp/shots node test/ui-courses-certs.mjs
 import fs from 'node:fs';
@@ -51,9 +51,9 @@ try {
 
   await view('cert'); await cert.locator('.question').waitFor();
   const tracks = await cert.locator('[data-track]').allTextContents();
-  check('Cert Prep has AWS, Azure, Google Cloud, Oracle Cloud and Terraform tabs', tracks.join() === 'AWS,Azure,Google Cloud,Oracle Cloud,Terraform', tracks.join());
+  check('Cert Prep has AWS, Azure, Google Cloud, Oracle Cloud, Terraform and FinOps tabs', tracks.join() === 'AWS,Azure,Google Cloud,Oracle Cloud,Terraform,FinOps', tracks.join());
   const seen = [];
-  for (const track of ['aws', 'azure', 'gcp', 'oci', 'terraform']) {
+  for (const track of ['aws', 'azure', 'gcp', 'oci', 'terraform', 'finops']) {
     await cert.locator('[data-track=' + track + ']').click();
     const exams = await cert.locator('.certHead [data-exam]').evaluateAll((ns) => ns.map((n) => n.dataset.exam));
     const want = Object.entries(EXAMS).filter(([, e]) => e.cloud === track).map(([k]) => k);
@@ -79,7 +79,7 @@ try {
     }
     await cert.locator('[data-tab=practice]').click();
   }
-  check('all 18 exams rendered', seen.length === 18 && new Set(seen).size === 18, seen.join());
+  check('all 20 exams rendered', seen.length === 20 && new Set(seen).size === 20, seen.join());
   await shot('certs');
 
   // timed mock on a new exam
@@ -94,13 +94,13 @@ try {
   await cert.locator('[data-leave]').click();
 
   await view('progress'); await page.waitForSelector('#progressView [data-exam]');
-  check('progress lists 18 exams', (await page.locator('#progressView [data-exam]').count()) === 18, await page.locator('#progressView [data-exam]').count());
+  check('progress lists 20 exams', (await page.locator('#progressView [data-exam]').count()) === 20, await page.locator('#progressView [data-exam]').count());
 
   // courses
   await view('courses'); await courses.locator('.course').first().waitFor();
   const titles = await courses.locator('.courseTitle').allTextContents();
-  check('six guided courses', titles.length === 6 && COURSES.every((c) => titles.includes(c.title)), titles.join(' | '));
-  check('each course shows level, time, clouds and progress', (await courses.locator('.course .badge').count()) === 6 && (await courses.locator('.courseCount').count()) === 6 && (await courses.locator('.courseBar').count()) === 6);
+  check('seven guided courses', titles.length === 7 && COURSES.every((c) => titles.includes(c.title)), titles.join(' | '));
+  check('each course shows level, time, clouds and progress', (await courses.locator('.course .badge').count()) === 7 && (await courses.locator('.courseCount').count()) === 7 && (await courses.locator('.courseBar').count()) === 7);
   for (const c of COURSES) {
     const card = courses.locator(`[data-course=${c.id}]`);
     if ((await card.locator('.courseBody').isHidden())) await card.locator('[data-toggle]').click();

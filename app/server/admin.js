@@ -173,6 +173,26 @@ export async function adminStatus() {
   };
 }
 
+/** One CSV cell: RFC 4180 quoting, and a leading apostrophe when a spreadsheet would treat the value as a formula. */
+export function csvCell(value) {
+  let text = value === null || value === undefined ? '' : String(value);
+  if (/^[=+\-@\t\r]/.test(text)) text = "'" + text;
+  if (/[",\r\n]/.test(text)) text = '"' + text.replace(/"/g, '""') + '"';
+  return text;
+}
+
+export function workspacesCsv(workspaces) {
+  const header = ['workspace_id', 'state', 'has_pin', 'last_activity_at', 'idle_minutes', 'disk_bytes', 'clouds', 'completed_labs'];
+  const lines = [header.join(',')];
+  for (const w of workspaces) {
+    lines.push([
+      w.id, w.state, w.hasPin ? 'true' : 'false', w.lastActivityAt || '', w.idleMinutes === null || w.idleMinutes === undefined ? '' : w.idleMinutes,
+      w.diskBytes ?? 0, (w.clouds || []).join(' '), w.completedLabs ?? 0,
+    ].map(csvCell).join(','));
+  }
+  return lines.join('\r\n') + '\r\n';
+}
+
 // ---------- routes ----------
 export function adminRouter({ forgetTopo = () => {} } = {}) {
   const r = express.Router();
@@ -200,6 +220,13 @@ export function adminRouter({ forgetTopo = () => {} } = {}) {
   r.use((req, _res, next) => { if (!isAdmin(req)) throw new UserError('Sign in to the admin dashboard first.', 401); next(); });
 
   r.get('/status', async (_req, res) => res.json(await adminStatus()));
+
+  r.get('/export.csv', async (_req, res) => {
+    const status = await adminStatus();
+    res.set('Content-Type', 'text/csv; charset=utf-8');
+    res.set('Content-Disposition', 'attachment; filename="cloud-simulator-workspaces.csv"');
+    res.send(workspacesCsv(status.workspaces));
+  });
 
   const load = async (req) => {
     const id = req.params.id;

@@ -142,3 +142,11 @@ main[data-view=courses] #coursesView{display:block}main[data-view=courses] .cons
 /* The Admin button joins the top bar, so tighten the bar a little on medium screens to keep it on one row. */
 @media(max-width:1600px) and (min-width:1181px){.top{gap:6px;padding:0 8px}.brand{gap:6px}.env{gap:5px}#views button{padding:2px 3px 0}.clouds button{padding:3px 7px}#engine{max-width:104px}.env .ghost{padding:4px 7px}}
 @media(max-width:1240px) and (min-width:1181px){.brand b,.brand small{display:none}.brand{gap:0}}
+
+/* v2.9.0: Rosetta Stone dialog and course toolbar */
+.rosettaDialog{width:min(1280px,96vw);max-width:96vw;max-height:92vh}
+.rosettaDialog .adminHead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.rosettaCode{display:flex;align-items:flex-start;gap:6px;margin-top:4px}
+.rosettaCode code{flex:1;white-space:pre-wrap;word-break:break-word;font-size:12px}
+.rosettaCode .copy{flex:0 0 auto;padding:1px 6px;font-size:12px}
+.courseTools{margin:6px 0}

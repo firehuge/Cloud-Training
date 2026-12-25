@@ -381,3 +381,51 @@ export const EXAM_NOTES = {
       pick: [['"Outbound only"', 'NAT gateway']] },
   },
 };
+
+// Study notes for the FinOps exams added in v2.9.0.
+Object.assign(EXAM_NOTES, {
+  focp: {
+    finops: { labs: [], points: [
+      'FinOps is a cultural practice and operating model that brings engineering, finance, procurement, product and leadership together to get the most value from cloud spending.',
+      'Core personas: Engineering, Finance, Procurement, Product, Leadership and the FinOps Practitioner.',
+      'Principles include teams taking ownership of their cloud usage, collaboration, a centralized team that drives FinOps, accessible and timely reports, and using the variable cost model of the cloud.',
+      'The four domains are Understand Cloud Usage and Cost, Quantify Business Value, Optimize Cloud Usage and Cost, and Manage the FinOps Practice.',
+      'Phases: Inform gives visibility into usage and cost. Optimize improves rates and usage. Operate acts on findings and improves the practice.',
+      'Unit economics relates cloud cost to a business unit, such as cost per customer, order or transaction.'],
+      pick: [['"Own the usage a team creates"', 'Teams take ownership of their cloud usage'], ['"Visibility into cost"', 'Inform'], ['"Lower the rate or the usage"', 'Optimize'], ['"Keep improving the practice"', 'Operate'], ['"Cost per customer"', 'Unit economics']] },
+    allocation: { labs: ['lab2', 'oci-lab5'], points: [
+      'Agree a small set of required tags, such as team, product and environment, and apply them consistently.',
+      'Showback reports a team\'s cloud cost without charging its budget. Chargeback assigns the cost to that budget.',
+      'Shared costs that cannot be tagged directly need an agreed allocation rule, such as a share of usage.',
+      'Cost allocation is the base for unit economics: a cost per unit is only as good as the allocation behind it.'],
+      pick: [['"Show the team its cost"', 'Showback'], ['"Charge the team budget"', 'Chargeback'], ['"Who owns this spend"', 'Required tags and cost allocation']] },
+    billing: { labs: [], points: [
+      'Commitment discounts reward steady usage: AWS Reserved Instances and Savings Plans, Azure Reservations, Google Cloud committed use discounts, and OCI Universal Credits.',
+      'Interruptible capacity, such as Spot, suits work that can stop and resume.',
+      'Anomaly detection flags spend that jumps away from the usual pattern, so the cause can be found quickly.',
+      'Idle and unused resources, such as stopped-looking servers that still run and unattached disks, are common waste.'],
+      pick: [['"Steady usage for a year"', 'A commitment discount'], ['"Can be interrupted"', 'Spot or other spare capacity'], ['"Spend jumped overnight"', 'Anomaly detection']] },
+    storage: { labs: ['lab2', 'gcp-lab2'], points: [
+      'Lifecycle rules move old objects to cheaper storage or delete them when policy allows.',
+      'Keeping unread data in the hottest storage class is a common source of waste.'],
+      pick: [['"Old objects nobody reads"', 'A lifecycle rule']] },
+    compute: { labs: ['lab3'], points: [
+      'Rightsize instances to the workload, and schedule development servers off when nobody uses them.',
+      'A discount on an idle resource still pays for unused capacity. Remove the waste first.'],
+      pick: [['"Running but almost no CPU"', 'Idle cleanup or a schedule']] },
+  },
+  focus: {
+    focus: { labs: [], points: [
+      'FOCUS, the FinOps Open Cost and Usage Specification, gives billing data common columns and meanings so AWS, Azure, Google Cloud and OCI costs can be analyzed together.',
+      'BilledCost is the amount billed. EffectiveCost is the amortized cost, which spreads prepaid commitments over the period they cover. ListCost uses public list prices. ContractedCost uses the contracted unit price.',
+      'ChargeCategory classifies usage, purchase, tax, credit or adjustment. ChargeClass marks a correction. PricingCategory is the pricing model, such as committed or dynamic. PricingUnit is the unit of the price.',
+      'BillingPeriodStart and BillingPeriodEnd bound the invoice period. ChargePeriodStart and ChargePeriodEnd bound one charge.',
+      'ServiceCategory groups services. ServiceName is the provider service name. ResourceId identifies the resource. ResourceType is its kind. SubAccountId is the account, subscription or project. RegionId and AvailabilityZone locate it.',
+      'For comparisons, use the same cost column and the same time window for every provider. Separate large upfront purchases when you study usage patterns.'],
+      pick: [['"Amortized commitment cost"', 'EffectiveCost'], ['"Amount on the invoice"', 'BilledCost'], ['"Public price before discounts"', 'ListCost'], ['"Usage, purchase, tax or credit"', 'ChargeCategory'], ['"This row is a correction"', 'ChargeClass'], ['"Invoice window"', 'BillingPeriodStart and BillingPeriodEnd'], ['"Window of one charge"', 'ChargePeriodStart and ChargePeriodEnd']] },
+    allocation: { labs: ['oci-lab5'], points: [
+      'FOCUS normalizes tags from AWS CUR, Azure Cost Exports, the Google Cloud BigQuery billing export and OCI cost reports into the Tags column.',
+      'Group by a tag key in Tags, such as team, and sum EffectiveCost to compare amortized cost across providers.'],
+      pick: [['"Tags from every provider in one column"', 'Tags'], ['"Amortized cost by team"', 'Group Tags by team and sum EffectiveCost']] },
+  },
+});
