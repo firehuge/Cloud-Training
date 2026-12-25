@@ -36,6 +36,8 @@ import { ociObjectText, ociTrace } from './oci-trace.js';
 import { OCI_CREATORS, ociAct } from './oci-create.js';
 import { OCI_LABS } from './labs-oci.js';
 import { adminRouter } from './admin.js';
+import { findLab, hintsFor, labCloud, solutionFiles } from './hints.js';
+import { DRILLS, drillById, publicDrill, verifyDrill } from './drills.js';
 import { ensureActive, idleStatus, isSuspended, jobEnd, jobStart, restoreWorkspace, startSweeper, suspendWorkspace, touch } from './idle.js';
 
 const app = express();
@@ -336,6 +338,40 @@ api.post('/labs/:id/verify', async (req, res) => {
   }
   saveWorkspace(ws);
   res.json({ steps, passed: steps.every((s) => s.ok) });
+});
+
+// ---------- progressive hints and solutions ----------
+api.get('/labs/:id/assist', (req, res) => {
+  const lab = findLab(req.params.id); if (!lab) throw new UserError('Unknown lab.', 404);
+  const cloud = labCloud(lab.id);
+  if (!ENABLED_CLOUDS.includes(cloud)) throw new UserError(howToEnable(cloud));
+  const fill = (h) => h.replaceAll('{{account}}', cloud === req.ws.cloud ? accountId(req.ws) : '<account>');
+  res.json({ id: lab.id, cloud, title: lab.title, hints: hintsFor(lab.id).map(fill), solution: solutionFiles(lab.id) });
+});
+
+// ---------- break-fix incident drills ----------
+const drillDone = (ws, d) => d.cloud === 'aws' ? !!(ws.progress[`localstack:${d.project}.done`] || ws.progress[`moto:${d.project}.done`]) : !!ws.progress[`${d.cloud}:${d.project}.done`];
+api.get('/drills', (req, res) => res.json(DRILLS.filter((d) => ENABLED_CLOUDS.includes(d.cloud)).map((d) => publicDrill(d, drillDone(req.ws, d)))));
+const drillFor = (req) => {
+  const d = drillById(req.params.id); if (!d) throw new UserError('Unknown drill.', 404);
+  if (!ENABLED_CLOUDS.includes(d.cloud)) throw new UserError(howToEnable(d.cloud));
+  if (d.cloud !== req.ws.cloud) throw new UserError(`This drill is on ${CLOUD_NAMES[d.cloud]}. Switch to ${CLOUD_NAMES[d.cloud]} first.`);
+  return d;
+};
+/** Opens the drill folder. restart: true puts the broken Terraform back. */
+api.post('/drills/:id/load', (req, res) => {
+  const d = drillFor(req), dir = projectDir(req.ws, d.project), file = path.join(dir, 'main.tf');
+  if (req.body?.restart || !fs.existsSync(file)) fs.writeFileSync(file, d.brokenTf);
+  res.json({ project: d.project, cloud: d.cloud });
+});
+api.get('/drills/:id/solution', (req, res) => { const d = drillFor(req); res.json({ id: d.id, solution: { 'main.tf': d.solutionTf } }); });
+api.post('/drills/:id/verify', async (req, res) => {
+  const d = drillFor(req), ws = req.ws;
+  const tf = fs.readFileSync(path.join(projectDir(ws, d.project), 'main.tf'), 'utf8');
+  let t = null; try { t = await topology(ws, true); } catch { t = null; }
+  const r = verifyDrill(d, tf, t);
+  if (r.passed) { ws.progress[`${spaceOf(ws)}:${d.project}.done`] = true; saveWorkspace(ws); }
+  res.json({ ...r, done: drillDone(ws, d) });
 });
 
 // ---------- logs ----------

@@ -1105,3 +1105,74 @@ test('admin CSV export is off with the dashboard, needs a session, and downloads
     assert.ok(lines.some((l) => l.startsWith('alpha,')), text);
   } finally { await s.stop(); }
 });
+
+// ---------- v3.0.0: diff, progressive hints, break-fix drills ----------
+const { diffLines, compactRows } = await import('../public/diff.js');
+const hintsMod = await import('../server/hints.js');
+const drillsMod = await import('../server/drills.js');
+
+test('diff: identical texts have no changes', () => {
+  const d = diffLines('a\nb\nc\n', 'a\nb\nc\n');
+  assert.equal(d.same, true); assert.equal(d.added, 0); assert.equal(d.removed, 0);
+  assert.deepEqual(d.rows.map((r) => r.type), ['same', 'same', 'same']);
+  assert.equal(diffLines('', '').rows.length, 0);
+});
+
+test('diff: additions and deletions carry line numbers', () => {
+  const add = diffLines('a\nc\n', 'a\nb\nc\n');
+  assert.equal(add.added, 1); assert.equal(add.removed, 0);
+  assert.deepEqual(add.rows.map((r) => [r.type, r.text, r.a, r.b]), [['same', 'a', 1, 1], ['add', 'b', null, 2], ['same', 'c', 2, 3]]);
+  const del = diffLines('a\nb\nc\n', 'a\nc\n');
+  assert.equal(del.removed, 1); assert.equal(del.added, 0);
+  assert.deepEqual(del.rows.map((r) => r.type), ['same', 'del', 'same']);
+  const fromEmpty = diffLines('', 'x\ny\n');
+  assert.equal(fromEmpty.added, 2);
+});
+
+test('diff: mixed hunks, and compact view keeps context around changes', () => {
+  const a = Array.from({ length: 30 }, (_, i) => 'line ' + i).join('\n');
+  const b = a.replace('line 3', 'changed 3').replace('line 20\n', 'line 20\nextra\n');
+  const d = diffLines(a, b);
+  assert.equal(d.added, 2); assert.equal(d.removed, 1);
+  const types = d.rows.map((r) => r.type);
+  assert.ok(types.indexOf('del') < types.indexOf('add'));
+  const compact = compactRows(d.rows, 2);
+  assert.ok(compact.some((r) => r.type === 'gap'));
+  assert.ok(compact.length < d.rows.length);
+  assert.equal(compact.filter((r) => r.type === 'add').length, 2);
+});
+
+test('progressive hints: all 48 labs have 3 non-empty, distinct hints and a solution', () => {
+  const ids = Object.values(hintsMod.ALL_LABS).flat().map((l) => l.id);
+  assert.equal(ids.length, 48);
+  for (const id of ids) {
+    const h = hintsMod.hintsFor(id);
+    assert.ok(h && h.length === 3, id);
+    assert.ok(h.every((x) => typeof x === 'string' && x.trim().length > 30), id);
+    assert.equal(new Set(h).size, 3, id);
+    const sol = hintsMod.solutionFiles(id);
+    assert.ok(sol['main.tf'].includes('terraform'), id);
+    assert.ok(drillsMod.hclBalanced(sol['main.tf']), id + ' solution balanced');
+  }
+});
+
+test('break-fix drills: 12 drills, 3 per cloud, valid structure, broken differs from fix', () => {
+  const ds = drillsMod.DRILLS;
+  assert.equal(ds.length, 12);
+  for (const c of ['aws', 'azure', 'gcp', 'oci']) assert.equal(ds.filter((d) => d.cloud === c).length, 3, c);
+  for (const d of ds) {
+    assert.ok(['SEV-1', 'SEV-2'].includes(d.severity), d.id);
+    for (const k of ['title', 'summary']) assert.ok(d[k].length > 10, d.id + ' ' + k);
+    assert.ok(d.symptoms.length >= 2 && d.clues.length >= 2, d.id);
+    assert.equal(d.hints.length, 3, d.id);
+    assert.equal(new Set(d.hints).size, 3, d.id);
+    assert.notEqual(d.brokenTf, d.solutionTf, d.id);
+    assert.ok(drillsMod.hclBalanced(d.brokenTf) && drillsMod.hclBalanced(d.solutionTf), d.id + ' balanced');
+    assert.ok(d.checks.length >= 2, d.id);
+    const broken = drillsMod.verifyDrill(d, d.brokenTf, null), fixed = drillsMod.verifyDrill(d, d.solutionTf, null);
+    assert.equal(broken.passed, false, d.id + ' broken must not pass');
+    assert.equal(fixed.passed, true, d.id + ' solution must pass: ' + JSON.stringify(fixed.results));
+    const pub = drillsMod.publicDrill(d, false);
+    assert.equal(pub.solutionTf, undefined);
+  }
+});

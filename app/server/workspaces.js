@@ -75,7 +75,9 @@ export function accountId(ws) {
 }
 
 export const PROJECT = /^(sandbox|lab([1-9]|1[0-2]))$/, AZURE_PROJECT = /^azure-(sandbox|lab([1-9]|1[0-2]))$/, GCP_PROJECT = /^gcp-(sandbox|lab([1-9]|1[0-2]))$/, OCI_PROJECT = /^oci-(sandbox|lab([1-9]|1[0-2]))$/;
-export const projectIn = (space, project) => ({ azure: AZURE_PROJECT, gcp: GCP_PROJECT, oci: OCI_PROJECT }[space] || PROJECT).test(project || '');
+const DRILL = { azure: /^azure-drill[1-3]$/, gcp: /^gcp-drill[1-3]$/, oci: /^oci-drill[1-3]$/ };
+/** Lab, sandbox and incident-drill folders of one space. */
+export const projectIn = (space, project) => ({ azure: AZURE_PROJECT, gcp: GCP_PROJECT, oci: OCI_PROJECT }[space] || PROJECT).test(project || '') || (DRILL[space] || /^drill[1-3]$/).test(project || '');
 export function projectDir(ws, project) {
   if (!projectIn(spaceOf(ws), project)) throw new UserError('Unknown project.');
   const dir = path.join(ws.dir, folderOf(ws), project);

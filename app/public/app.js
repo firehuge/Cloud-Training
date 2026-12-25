@@ -7,6 +7,8 @@ import { coursesPage } from './courses.js';
 import { updatesWindow } from './updates.js';
 import { adminWindow } from './admin.js';
 import { rosettaWindow } from './rosetta.js';
+import { assistTools } from './assist.js';
+import { drillsUi } from './drills.js';
 import { parseCidr, overlaps, contains, splitCidr, intToIp, nextFree } from './cidr.js';
 
 const $ = (id) => document.getElementById(id), store = localStorage;
@@ -416,21 +418,24 @@ async function tfRun(cmd) {
   return run('terraform ' + cmd);
 }
 const loadState = guard(async () => { const s = await api(`/projects/${S.project}/state`); $('stateCount').textContent = `State: ${s.length} ${s.length === 1 ? 'entry' : 'entries'}`; $('stateList').innerHTML = s.map((r) => `${esc(r.address)} <span class="dim">${esc(r.id || '')}</span>`).join('<br>'); });
-async function setProject(p) { if (p === S.project && S.files.length) return; await saveFile(); S.project = p; store.cptProject = p; S.file = 'main.tf'; await loadFiles(); }
+async function setProject(p) { if (p === S.project && S.files.length) { drills.projectOpened(p); assist.buttonsUi(); return; } await saveFile(); S.project = p; store.cptProject = p; S.file = 'main.tf'; await loadFiles(); drills.projectOpened(p); assist.buttonsUi(); }
 
 // ---------- labs ----------
-async function loadLabs() { S.labs = await api('/labs'); drawLabs(); }
+async function loadLabsCore() { S.labs = await api('/labs'); drawLabs(); }
+let loadLabs = loadLabsCore;
 const done = (l, s) => S.info.progress[`${l.id}.${s.id}`];
 function drawLabs() {
   const el = $('labs'), l = S.labs.find((x) => x.id === S.lab);
+  if (drills.isOpen() && !S.labs.some((x) => x.id === S.lab)) { drills.redraw(); return; }
   if (!l) {
     el.innerHTML = S.labs.map((x, i) => { const n = x.steps.filter((s) => done(x, s)).length; return `<button class="lab" data-lab="${x.id}"><b>${i + 1}. ${esc(x.title)}</b><small>${x.minutes} min, ${esc(x.tools)}</small><div class="bar"><i style="width:${(100 * n) / x.steps.length}%"></i></div></button>`; }).join('') + `<button class="lab" data-lab="${sandbox()}"><b>${labName(sandbox()).replace('sandbox', 'Sandbox')}</b><small>Free build with your own Terraform</small></button>`;
     for (const b of el.querySelectorAll('[data-lab]')) b.onclick = guard(async () => { const id = b.dataset.lab; await setProject(id); if (id === sandbox()) return setView('terraform'); S.lab = id; drawLabs(); el.scrollTop = 0; setView('terraform'); });
+    drills.decorateList();
     return;
   }
   const wrong = !own() && l.engine && l.engine !== S.info.engine, res = S.results[l.id] || {}, all = l.steps.every((s) => done(l, s));
   el.innerHTML = `<button class="ghost" data-back>All labs</button><h2 style="font-size:16px;margin:10px 0 4px">${labName(l.id)}. ${esc(l.title)}</h2><p class="dim" style="margin:0 0 8px">${esc(l.why)}</p>${wrong ? `<p class="warn">${l.engine === 'moto' ? 'This lab uses load balancers or RDS, which the free LocalStack does not have.' : 'In this lab the Lambda code really runs. LocalStack does that and Moto does not.'}</p><button class="primary" data-moto>Switch to ${l.engine === 'moto' ? 'Moto' : 'LocalStack'}</button>` : ''}${l.steps.map((s, i) => `<div class="step ${done(l, s) ? 'done' : ''}" data-n="${i + 1}"><b>${esc(s.title)}</b><p>${esc(s.text)}</p>${(s.tf || []).map((c) => `<button class="cmd" data-tf="${esc(c)}">terraform ${esc(c)}</button>`).join('')}${(s.cmds || []).map((c) => `<button class="cmd" data-cmd="${esc(c)}" data-as="${esc(s.as || '')}">${esc(c)}</button>`).join('')}${s.as ? `<small class="dim">Runs as ${esc(s.as.split(':')[1])}.</small>` : ''}${s.url ? `<button class="cmd url" data-url="${esc(s.url)}" data-from="${esc(s.from || '')}">${esc(s.url)}</button>${s.from ? `<small class="dim">Sent from ${esc(s.from)}.</small>` : ''}` : ''}${s.iam ? '<button class="cmd plain" data-iam="' + i + '">Open in the IAM tab</button>' : ''}${s.hint ? `<details style="margin-top:6px"><summary>Hint</summary><pre class="hint">${esc(s.hint)}</pre></details>` : ''}${res[s.id] ? `<div class="res">${esc(res[s.id].detail)}</div>` : ''}</div>`).join('')}<div class="row"><button class="primary" data-check>Check my work</button><button class="ghost" data-restore>Restore files</button></div>${all ? `<p class="good"><b>Lab complete.</b></p><p>${esc(l.review)}</p>` : ''}`;
-  el.querySelector('[data-back]').onclick = () => { S.lab = null; drawLabs(); };
+  el.querySelector('[data-back]').onclick = () => { S.lab = null; drills.projectOpened(S.project); drawLabs(); };
   const m = el.querySelector('[data-moto]'); if (m) m.onclick = guard(() => switchEngine(l.engine));
   for (const b of el.querySelectorAll('[data-tf]')) b.onclick = guard(() => tfRun(b.dataset.tf));
   for (const b of el.querySelectorAll('[data-cmd]')) b.onclick = () => { setRunAs(b.dataset.as); if (b.dataset.as && !$('runAs').value) return toast('That role does not exist yet. Apply the project first.'); $('cmd').value = b.dataset.cmd; $('cmd').focus(); };
@@ -491,6 +496,20 @@ for (const i of ['cIn', 'cSplit', 'cList']) $(i).oninput = calc;
 
 // ---------- cert prep, IAM and progress ----------
 const openLab = guard(async (id) => { if (!(await switchCloud(cloudOf(id)))) return; await setProject(id); S.lab = id; side('labs'); drawLabs(); $('labs').scrollTop = 0; setView('terraform'); });
+
+// ---------- v3.0.0: hints, solution diff, topology inspector, incident drills ----------
+let drills = { isOpen: () => false, decorateList() {}, projectOpened() {}, hintFor: () => [], load: async () => {} };
+const assist = assistTools({
+  S, api, toast, saveFile, run, refreshFiles: () => loadFiles(), setView: (v) => setView(v),
+  drillHints: (id) => drills.hintFor(id),
+});
+drills = drillsUi({
+  S, api, toast, guard, confirmBox, switchCloud, setProject, setView: (v) => setView(v), side,
+  refreshLabs: () => { S.lab = null; loadLabs(); }, saveFile, buttonsUi: () => assist.buttonsUi(), openDiff: () => assist.openDiff(),
+});
+// Loaded on demand (after unlock), so a locked workspace never logs a 423 for /api/drills.
+loadLabs = async () => { await drills.load().catch(() => {}); await loadLabsCore(); assist.buttonsUi(); };
+
 const tools = { api, guard, confirmBox, toast, openLab };
 const cert = certPage($('certView'), tools);
 const iam = iamPage($('iamView'), { ...tools, project: () => S.project, runAs: (id) => { setRunAs(id); $('cmd').focus(); } });

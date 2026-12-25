@@ -150,3 +150,32 @@ main[data-view=courses] #coursesView{display:block}main[data-view=courses] .cons
 .rosettaCode code{flex:1;white-space:pre-wrap;word-break:break-word;font-size:12px}
 .rosettaCode .copy{flex:0 0 auto;padding:1px 6px;font-size:12px}
 .courseTools{margin:6px 0}
+
+/* v3.0.0: hints, diff viewer, resource inspector, incident drills */
+.hintsPanel{border-top:1px solid var(--line);background:var(--panel);padding:8px 10px;max-height:220px;overflow:auto;flex:none}.hintsPanel[hidden]{display:none}
+.hintsHead{display:flex;align-items:center;gap:8px}.hintsHead .grow{flex:1}.hintsHead button{padding:1px 8px}
+.hintItem{margin:6px 0}.hintItem small{color:var(--accent)}.hintItem pre{margin:2px 0 0;padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:6px;font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+#hintsBtn,#diffBtn{border-color:#3d5470}
+#hintsBtn[hidden],#diffBtn[hidden]{display:none}
+dialog.assistDialog{width:min(980px,96vw)}
+.diffHead{display:flex;justify-content:space-between;align-items:start;gap:8px}.diffHead .close{font-size:20px;line-height:1;padding:0 8px}
+.diffSummary{margin:8px 0}.diffSummary .add{color:var(--good);font-weight:600}.diffSummary .del{color:var(--bad);font-weight:600}
+.diffTable{border:1px solid var(--line);border-radius:6px;background:var(--bg);max-height:58vh;overflow:auto;font:12px/1.55 var(--mono)}
+.diffRow{display:grid;grid-template-columns:44px 44px 1fr;white-space:pre}.diffRow .ln{color:var(--dim);text-align:right;padding:0 6px;user-select:none;border-right:1px solid var(--line)}.diffRow .txt{padding:0 8px;white-space:pre}
+.diffRow.add{background:#12331f;color:#b8f0cc}.diffRow.del{background:#3a1a1a;color:#ffc9c2}.diffRow.gap{color:var(--dim);background:var(--panel)}
+.diffNote{font-size:12.5px}
+.inspector{margin-top:14px;border-top:1px solid var(--line);padding-top:4px}.inspector .cliCmd{margin:4px 0;padding:6px 8px;background:var(--bg);border:1px solid var(--line);border-radius:6px;font:12px/1.5 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.inspector dd{overflow-wrap:anywhere}
+.drillsEntry{border-color:var(--accent)}
+.drillFilter{margin:6px 0 10px;flex-wrap:wrap}.drillFilter button{padding:3px 9px;font-size:12.5px}
+.drill b{display:block;margin-top:3px}
+.sev{display:inline-block;font-size:11px;font-weight:700;border-radius:4px;padding:0 6px;letter-spacing:.3px}.sev1{background:#4b1f1b;color:#ffd9d4;border:1px solid #8b3a33}.sev2{background:#3d3214;color:#f5e2a0;border:1px solid #7a6526}
+.drillCloud{font-size:11.5px;color:var(--packet);margin-left:4px}
+.ticket{border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;background:var(--raise);padding:10px;margin-top:10px}
+.ticket h2{font-size:15px;margin:6px 0 4px}.ticket h3{font-size:12.5px;margin:10px 0 4px;color:var(--dim)}.ticket p{margin:4px 0}.ticket ul{margin:4px 0;padding-left:18px}.ticket li{margin:2px 0}
+.ticketHead{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.ticket .cmd{display:block;margin:3px 0;max-width:100%;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.drillResults{margin-top:8px}.drillResults .res{margin-top:4px}
+.drillsEntry,.drillCard{display:block;width:100%;text-align:left;margin:0 0 8px;padding:8px 10px;white-space:normal}
+.drillsEntry b,.drillCard b{display:block}.drillsEntry small,.drillCard small{display:block;color:var(--dim);margin-top:2px}
+.drillsEntry .bar,.drillCard .bar{height:4px;background:var(--bg);border-radius:2px;margin-top:6px;overflow:hidden}.drillsEntry .bar i,.drillCard .bar i{display:block;height:100%;background:var(--good)}
