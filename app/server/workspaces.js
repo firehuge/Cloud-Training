@@ -72,7 +72,7 @@ export function accountId(ws) {
   return String(100000000000 + (h.readUIntBE(0, 6) % 899999999999));
 }
 
-export const PROJECT = /^(sandbox|lab([1-9]|1[0-2]))$/, AZURE_PROJECT = /^azure-(sandbox|lab[1-6])$/, GCP_PROJECT = /^gcp-(sandbox|lab[1-6])$/, OCI_PROJECT = /^oci-(sandbox|lab[1-6])$/;
+export const PROJECT = /^(sandbox|lab([1-9]|1[0-2]))$/, AZURE_PROJECT = /^azure-(sandbox|lab([1-9]|1[0-2]))$/, GCP_PROJECT = /^gcp-(sandbox|lab([1-9]|1[0-2]))$/, OCI_PROJECT = /^oci-(sandbox|lab([1-9]|1[0-2]))$/;
 export const projectIn = (space, project) => ({ azure: AZURE_PROJECT, gcp: GCP_PROJECT, oci: OCI_PROJECT }[space] || PROJECT).test(project || '');
 export function projectDir(ws, project) {
   if (!projectIn(spaceOf(ws), project)) throw new UserError('Unknown project.');

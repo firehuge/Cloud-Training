@@ -42,7 +42,7 @@ export function importWorkspace(ws, x) {
     }
   }
   const progress = {};
-  for (const [k, v] of Object.entries(obj(x.progress))) if (v === true && /^((localstack|moto):lab([1-9]|1[0-2])|azure:azure-lab[1-6]|gcp:gcp-lab[1-6]|oci:oci-lab[1-6])\.[a-z0-9-]{1,30}$/.test(k)) progress[k] = true;
+  for (const [k, v] of Object.entries(obj(x.progress))) if (v === true && /^((localstack|moto):lab([1-9]|1[0-2])|azure:azure-lab([1-9]|1[0-2])|gcp:gcp-lab([1-9]|1[0-2])|oci:oci-lab([1-9]|1[0-2]))\.[a-z0-9-]{1,30}$/.test(k)) progress[k] = true;
   const exam = cleanExam(x.exam);
   for (const [engine, p, list] of plan) {
     const dir = projectDir(inSpace(ws, engine), p);

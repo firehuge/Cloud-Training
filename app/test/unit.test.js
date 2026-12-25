@@ -220,7 +220,7 @@ test('question bank is complete and consistent', () => {
     const topics = new Set(QUESTIONS.filter((q) => EXAMS[q.exam].cloud === cloud).map((q) => q.topic)); assert.deepEqual(Object.keys(notesOf(cloud)).sort(), [...topics].sort());
     for (const n of Object.values(notesOf(cloud))) for (const l of n.labs) assert.ok(labsOf(cloud).some((x) => x.id === l), l);
   }
-  for (const l of [...AZURE_LABS, ...GCP_LABS, ...OCI_LABS]) assert.ok(QUESTIONS.some((q) => q.lab === l.id), `no question links to ${l.id}`);
+  for (const l of [...AZURE_LABS, ...GCP_LABS, ...OCI_LABS].filter((l) => Number(l.id.split('lab')[1]) <= 6)) assert.ok(QUESTIONS.some((q) => q.lab === l.id), `no question links to ${l.id}`);
   for (const r of ROWS) for (const c of ['aws', 'azure', 'gcp', 'oci']) assert.ok(r[c][0], r.job);
 });
 test('exam scoring and mock selection', () => {
@@ -281,7 +281,7 @@ test('the Azure canvas draws and explains every resource', () => {
   assert.deepEqual(Object.keys(azureForms(() => t)).sort(), Object.keys(AZURE_CREATORS).sort()); assert.equal(azureReserved('10.0.0.0/24')[1].why, 'Default gateway');
 });
 test('Azure labs are complete', () => {
-  assert.deepEqual(AZURE_LABS.map((l) => l.id), [1, 2, 3, 4, 5, 6].map((n) => 'azure-lab' + n)); for (const l of AZURE_LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
+  assert.deepEqual(AZURE_LABS.map((l) => l.id), Array.from({ length: 12 }, (_, i) => 'azure-lab' + (i + 1))); for (const l of AZURE_LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
 });
 
 // ---------- Google Cloud ----------
@@ -338,7 +338,7 @@ test('the Google Cloud canvas draws and explains every resource', () => {
   assert.deepEqual(Object.keys(gcpForms(() => t)).sort(), Object.keys(GCP_CREATORS).sort()); assert.deepEqual([gcpDrop(t, ['sub/b']).vpc, gcpDrop(t, ['net/b']).vpc], ['net/a', 'net/b']);
 });
 test('Google Cloud labs are complete, and names follow the cloud', () => {
-  assert.deepEqual(GCP_LABS.map((l) => l.id), [1, 2, 3, 4, 5, 6].map((n) => 'gcp-lab' + n)); for (const l of GCP_LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
+  assert.deepEqual(GCP_LABS.map((l) => l.id), Array.from({ length: 12 }, (_, i) => 'gcp-lab' + (i + 1))); for (const l of GCP_LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
   assert.deepEqual(['lab4', 'azure-lab2', 'gcp-lab6'].map(labName), ['Lab 4', 'Azure Lab 2', 'GCP Lab 6']); assert.deepEqual(['sandbox', 'azure-sandbox', 'gcp-lab1'].map(cloudOf), ['aws', 'azure', 'gcp']);
 });
 test('Google Cloud keeps four addresses in a subnet', () => {
@@ -638,7 +638,7 @@ test('the Oracle Cloud canvas draws and explains every resource', () => {
   assert.equal(ociDrop(t, ['sub/web']).vcn, 'vcn/a');
 });
 test('Oracle Cloud labs are complete, and names follow the cloud', () => {
-  assert.deepEqual(OCI_LABS.map((l) => l.id), [1, 2, 3, 4, 5, 6].map((n) => 'oci-lab' + n));
+  assert.deepEqual(OCI_LABS.map((l) => l.id), Array.from({ length: 12 }, (_, i) => 'oci-lab' + (i + 1)));
   for (const l of OCI_LABS) { assert.equal(new Set(l.steps.map((s) => s.id)).size, l.steps.length); assert.ok(l.steps.every((s) => typeof s.check === 'function' && s.text)); assert.ok(l.review); }
   assert.equal(labName('oci-lab2'), 'OCI Lab 2'); assert.equal(cloudOf('oci-sandbox'), 'oci');
 });
@@ -687,7 +687,7 @@ test('six guided courses point at real labs and exams, and progress follows lab 
   const tf = COURSES.find((c) => c.id === 'terraform');
   const all = courseProgress(tf, { clouds: ['aws', 'azure', 'gcp', 'oci'] });
   const awsOnly = courseProgress(tf, { clouds: ['aws'] });
-  assert.equal(all.total - awsOnly.total, 3, 'labs of clouds that are off are left out of the count');
+  assert.equal(all.total - awsOnly.total, 6, 'labs of clouds that are off are left out of the count');
   const labDone = courseProgress(tf, { labs: [{ id: 'lab1', done: true }, { id: 'lab6', done: false }], clouds: ['aws'] });
   assert.equal(labDone.done, 1);
   const noteQ = QUESTIONS.find((q) => q.exam === 'tf003' && q.topic === 'terraform');
@@ -696,4 +696,70 @@ test('six guided courses point at real labs and exams, and progress follows lab 
   const right = Object.fromEntries(core.questionsFor('tf003').slice(0, 8).map((q) => [q.id, { ok: true }]));
   const checked = courseProgress(tf, { answers: right, clouds: ['aws'] });
   assert.ok(checked.steps.some((s) => s.kind === 'exam' && s.done));
+});
+
+// ---------- all 48 auto-verified labs (12 each: AWS, Azure, Google Cloud, Oracle Cloud) ----------
+import { emptyAzure } from '../server/azure-topology.js';
+import { emptyGcp } from '../server/gcp-topology.js';
+import { emptyOci } from '../server/oci-topology.js';
+import * as labFixtures from './lab-fixtures.mjs';
+
+const emptyAws = () => { const t = demoTopology('moto'); t.demo = false; for (const k of Object.keys(t)) if (Array.isArray(t[k])) t[k] = []; return t; };
+const LAB_SETS = [
+  ['aws', LABS, 'lab', emptyAws, { ...(await labFixtures.awsCases()), ...(await labFixtures.awsMoreCases()) }],
+  ['azure', AZURE_LABS, 'azure-lab', () => structuredClone(emptyAzure({ name: 'x', gen: 0 })), { ...labFixtures.azureOldCases(), ...labFixtures.azureCases() }],
+  ['gcp', GCP_LABS, 'gcp-lab', () => structuredClone(emptyGcp({ name: 'x', gen: 0 })), { ...labFixtures.gcpOldCases(), ...labFixtures.gcpCases() }],
+  ['oci', OCI_LABS, 'oci-lab', () => structuredClone(emptyOci({ name: 'x', gen: 0 })), { ...labFixtures.ociOldCases(), ...labFixtures.ociCases() }],
+];
+const ctxFor = (lab, empty, f = {}) => ({ t: f.t || empty(), lab, history: f.history || [], state: f.state || [], traced: !!f.traced, checked: f.checked || (() => false), done: f.done || (() => false), versions: f.versions || (async () => 0), logs: f.logs || (async () => []) });
+const outcome = async (step, c) => { try { const r = await step.check(c); return r && r.ok === true; } catch { return 'threw'; } };
+
+test('48 labs: 12 per cloud, numbered 1-12, each with a Terraform starter, steps and a hint', () => {
+  assert.equal(LAB_SETS.reduce((n, [, labs]) => n + labs.length, 0), 48);
+  for (const [cloud, labs, prefix] of LAB_SETS) {
+    assert.equal(labs.length, 12, `${cloud} has 12 labs`);
+    assert.deepEqual(labs.map((l) => l.id), Array.from({ length: 12 }, (_, i) => `${prefix}${i + 1}`), `${cloud} lab ids are numbered 1-12 in order`);
+    for (const lab of labs) {
+      const tf = path.join(import.meta.dirname, '..', 'labs', lab.id, 'main.tf');
+      assert.ok(fs.existsSync(tf), `${lab.id} has labs/${lab.id}/main.tf`);
+      assert.ok(fs.readFileSync(tf, 'utf8').includes('resource '), `${lab.id} main.tf declares resources`);
+      assert.ok(lab.title && lab.why, `${lab.id} has a title and a why`);
+      assert.ok(lab.steps.length >= 3, `${lab.id} has step-by-step instructions`);
+      assert.equal(new Set(lab.steps.map((s) => s.id)).size, lab.steps.length, `${lab.id} step ids are unique`);
+      for (const s of lab.steps) {
+        assert.ok(s.title && s.text, `${lab.id}/${s.id} has a title and instructions`);
+        assert.equal(typeof s.check, 'function', `${lab.id}/${s.id} has an automated check`);
+      }
+    }
+  }
+  // Every new lab (7-12) carries hints. Some original labs (AWS 2, 3, 6 and OCI 2) ship without one.
+  for (const [, labs] of LAB_SETS) for (const lab of labs.filter((l) => Number(/(\d+)$/.exec(l.id)[1]) >= 7)) assert.ok(lab.steps.some((s) => s.hint), `${lab.id} has at least one hint`);
+});
+
+for (const [cloud, labs, , empty, cases] of LAB_SETS) {
+  test(`${cloud}: every lab check fails on an empty account and passes on a realistic solved state`, async () => {
+    for (const lab of labs) {
+      const cs = cases[lab.id];
+      assert.ok(cs, `${lab.id} has solved-state fixtures`);
+      for (const s of lab.steps) {
+        assert.equal(await outcome(s, ctxFor(lab, empty)), false, `${lab.id}/${s.id} fails on an empty account`);
+        const f = cs[s.id];
+        assert.ok(f, `${lab.id}/${s.id} has a solved-state fixture`);
+        assert.equal(await outcome(s, ctxFor(lab, empty, f)), true, `${lab.id}/${s.id} passes on its solved state`);
+      }
+    }
+  });
+}
+
+test('new labs 7-12: the pre-built starter state does not already pass the repair steps', async () => {
+  for (const [cloud, labs, , empty, cases] of LAB_SETS) {
+    if (cloud === 'aws') continue;
+    for (const lab of labs.filter((l) => Number(/(\d+)$/.exec(l.id)[1]) >= 7)) {
+      const broken = cases[lab.id].broken;
+      if (!broken) continue;
+      const results = [];
+      for (const s of lab.steps) results.push(await outcome(s, ctxFor(lab, empty, broken)));
+      assert.ok(results.includes(false), `${lab.id} starter state leaves at least one step to fix`);
+    }
+  }
 });

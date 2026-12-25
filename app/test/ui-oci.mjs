@@ -7,7 +7,7 @@ try {
   const offered = await page.locator('#clouds button:visible').allTextContents();
   check('the switcher shows Oracle Cloud', offered.includes('OCI'), offered.join());
   await cloud('oci');
-  check('six labs and the OCI Sandbox', (await page.locator('.lab').count()) === 7 && /OCI Sandbox/.test(await page.locator('.lab').last().textContent()), await page.locator('.lab').allTextContents());
+  check('twelve labs and the OCI Sandbox', (await page.locator('.lab').count()) === 13 && /OCI Sandbox/.test(await page.locator('.lab').last().textContent()), await page.locator('.lab').allTextContents());
   check('engine is up', /floci-oci 0\.9\.1/.test(await page.locator('#engineName').textContent()), await page.locator('#engineName').textContent());
   check('the tenancy is shown', /cloudsim[0-9a-f]{16}/.test(await page.locator('#wsButton').textContent()), await page.locator('#wsButton').textContent());
   await fits('start'); await shot('oci-empty');

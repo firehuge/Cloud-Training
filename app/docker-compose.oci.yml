@@ -29,7 +29,7 @@ services:
       context: .
       args:
         INSTALL_OCI: "1"
-    image: cloud-packet-tracer-web:2.6.0-oci
+    image: cloud-packet-tracer-web:2.7.0-oci
     environment:
       OCI_ENABLED: "1"
       OCI_ENDPOINT: http://floci-oci:4599
