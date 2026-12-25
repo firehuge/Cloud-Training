@@ -11,7 +11,7 @@
 <header class="top">
   <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M3 16h16"/><circle cx="24" cy="16" r="5"/></svg><b>Cloud Simulator</b><small id="version" class="dim"></small></div>
   <nav id="views" aria-label="Views">
-    <button data-view="build">Canvas</button><button data-view="terraform">Terraform</button><button data-view="cli" id="cliTab">AWS CLI</button><button data-view="iam">IAM</button><button data-view="logs">CloudWatch</button><button data-view="cidr">Subnets</button><button data-view="cert">Cert Prep</button><button data-view="progress">Progress</button>
+    <button data-view="build">Canvas</button><button data-view="terraform">Terraform</button><button data-view="cli" id="cliTab">AWS CLI</button><button data-view="iam">IAM</button><button data-view="logs">CloudWatch</button><button data-view="cidr">Subnets</button><button data-view="cert">Cert Prep</button><button data-view="courses">Courses</button><button data-view="progress">Progress</button>
   </nav>
   <div class="env">
     <div id="clouds" class="seg clouds" role="group" aria-label="Cloud"><button data-cloud="aws" aria-pressed="true">AWS</button><button data-cloud="azure" aria-pressed="false">Azure</button><button data-cloud="gcp" aria-pressed="false">GCP</button><button data-cloud="oci" aria-pressed="false">OCI</button></div>
@@ -53,6 +53,7 @@
       <section id="cidrView" class="page scroll"></section>
       <section id="iamView" class="page scroll"></section>
       <section id="certView" class="page scroll"></section>
+      <section id="coursesView" class="page scroll"></section>
       <section id="progressView" class="page scroll"></section>
       <aside id="drawer" class="drawer" hidden></aside>
     </div>

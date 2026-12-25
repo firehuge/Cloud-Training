@@ -117,3 +117,14 @@ svg text{fill:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 
 .banner.idle{background:#12304a;color:#cfe8ff;display:flex;align-items:center;gap:10px}.banner.idle[hidden]{display:none}.banner.idle button{margin-left:auto}.idlerow{display:flex;align-items:flex-start;gap:8px;margin:0 0 12px}.idlerow span{margin-right:auto}.idlerow span{font-size:12px}
+
+main:is([data-view=cli],[data-view=logs],[data-view=cidr],[data-view=iam],[data-view=cert],[data-view=progress],[data-view=courses]) :is(.canvas,.trace,.drawer){display:none}
+main[data-view=courses] #coursesView{display:block}main[data-view=courses] .console{display:none}
+.courses{display:grid;gap:14px;max-width:1100px}.course{border:1px solid var(--line);border-radius:8px;padding:12px 14px}.course.open{border-color:#4a6076}
+.courseHead{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;width:100%;background:none;border:0;padding:0;text-align:left;color:var(--text)}.courseTitle{font-size:16px;font-weight:600}
+.badge{border:1px solid var(--line);border-radius:999px;padding:1px 8px;font-size:12px;color:var(--dim)}.clouds{display:flex;gap:4px}.cloudTag{font-size:11px;border:1px solid var(--line);border-radius:4px;padding:0 5px}.cloudTag.off{opacity:.45;text-decoration:line-through}
+.courseCount{margin-left:auto}.courseBar{margin:8px 0 4px}.courseSummary{margin:4px 0 0}.courseModule h4{margin:14px 0 6px;font-size:14px}.courseSteps{list-style:none;padding:0;margin:0}
+.courseStep{display:grid;grid-template-columns:78px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px 0;border-top:1px solid var(--line)}.stepActions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+
+/* The Courses tab adds a button to the top bar, so tighten the view tabs a little on medium screens. */
+@media(max-width:1400px) and (min-width:1181px){#views button{padding:2px 4px 0}.top{gap:8px}}

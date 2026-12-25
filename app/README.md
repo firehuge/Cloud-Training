@@ -22,7 +22,7 @@ AWS is always on. Azure, Google Cloud (GCP), and Oracle Cloud (OCI) are optional
 | IAM (AWS) | Ask whether a role or user may do something. The answer is Allow, Explicit Deny or Implicit Deny, with the exact policy statement that decided it. You can try a draft policy without saving it. |
 | CloudWatch (AWS) | Read log groups and test filter patterns. Every trace also writes VPC Flow Logs lines to `/packet-tracer/vpc-flow-logs`. |
 | Subnet calculator | Usable addresses on AWS or Azure, subnet splits, and an overlap check for networks that will be joined. |
-| Cert Prep | 213 scenario questions: 68 for AWS (CLF-C02, SAA-C03), 49 for Azure (AZ-900, AZ-104), 48 for Google Cloud (ACE, PCA), and 48 for Oracle Cloud (1Z0-1085, 1Z0-1072). Also study notes, a timed mock exam, and a translator between AWS, Azure, Google Cloud and Oracle Cloud. |
+| Cert Prep | 453 scenario questions across 18 exams (AWS, Azure, Google Cloud, Oracle Cloud, and HashiCorp Terraform Associate) plus 6 Guided Courses / Learning Paths. Also study notes, a timed mock exam, and a translator between AWS, Azure, Google Cloud and Oracle Cloud. |
 | Progress | Finished labs, exam readiness, and export or import of the workspace. |
 
 ## Quick install
@@ -211,7 +211,7 @@ Works for a new install and for one that is already running. Trainee data is kep
 What it adds:
 
 - One more container, [floci-az](https://github.com/floci-io/floci-az) `0.20.0`, a free Azure simulator. It has no published port, no Docker socket and no way to the internet. Only the web container can reach it.
-- A larger web image (`2.5.0-azure`) that also holds Azure CLI 2.94.1 and the `azurerm` provider 5.16.0, so `terraform init` works offline.
+- A larger web image (`2.6.0-azure`) that also holds Azure CLI 2.94.1 and the `azurerm` provider 5.16.0, so `terraform init` works offline.
 - A small gateway inside the web container. Terraform and `az` keep using real Azure host names, such as `management.azure.com`. The gateway answers those names itself, keeps every workspace in its own subscription, and refuses all other addresses. Nothing is ever sent to Microsoft.
 
 Without this option, no Azure container is started and nothing for Azure is downloaded. The Azure button on the page then shows the command above. AZ-900 and AZ-104 practice works either way, because the questions do not need a simulator.

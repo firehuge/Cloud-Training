@@ -3,6 +3,7 @@ import { CLOUDS, cloudOf, labName } from './clouds.js';
 import { certPage } from './cert.js';
 import { iamPage } from './iam.js';
 import { progressPage } from './progress.js';
+import { coursesPage } from './courses.js';
 import { updatesWindow } from './updates.js';
 import { parseCidr, overlaps, contains, splitCidr, intToIp, nextFree } from './cidr.js';
 
@@ -492,13 +493,14 @@ const tools = { api, guard, confirmBox, toast, openLab };
 const cert = certPage($('certView'), tools);
 const iam = iamPage($('iamView'), { ...tools, project: () => S.project, runAs: (id) => { setRunAs(id); $('cmd').focus(); } });
 const openIam = (preset) => { setView('iam', preset); };
+const courses = coursesPage($('coursesView'), { ...tools, openNotes: (exam) => { cert.openNotes(exam); setView('cert'); }, openExam: (e) => { cert.openExam(e); setView('cert'); }, openSheet: () => { cert.openSheet(); setView('cert'); }, clouds: () => S.info?.clouds || ['aws'] });
 const progress = progressPage($('progressView'), { ...tools, workspace: () => S.ws || 'main', openExam: (e) => { cert.openExam(e); setView('cert'); }, imported: async () => { S.files = []; S.results = {}; cert.reset(); iam.reset(); await boot(); setView('progress'); } });
 
 // ---------- shell ----------
 function setView(v, preset) {
   if (v === 'terraform' && S.view !== v) closeDrawer();
   S.view = v; app.dataset.view = v; for (const b of $('views').children) b.toggleAttribute('aria-current', b.dataset.view === v);
-  if (v === 'logs') { fillGroups(); loadLogs(); } if (v === 'cli') drawCli(); if (v === 'cidr') calc(); if (v === 'cert') cert.show(); if (v === 'iam') iam.show(preset); if (v === 'progress') progress.show(); if (v === 'terraform') { sync(); loadState(); }
+  if (v === 'logs') { fillGroups(); loadLogs(); } if (v === 'cli') drawCli(); if (v === 'cidr') calc(); if (v === 'cert') cert.show(); if (v === 'courses') courses.show(); if (v === 'iam') iam.show(preset); if (v === 'progress') progress.show(); if (v === 'terraform') { sync(); loadState(); }
 }
 for (const b of $('views').children) b.onclick = () => setView(b.dataset.view);
 

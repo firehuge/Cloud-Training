@@ -86,3 +86,15 @@ Added **Oracle Cloud (OCI)** to the web app — completing full interactive four
 - **OCI canvas, forms, packet tracer, subnet calculator, and idle auto-suspend:** click-to-inspect OCI topology, resource creation forms with matching `oci` CLI commands, hop-by-hop packet/HTTP tracing through load balancers, route tables, security lists, and NSGs, OCI CIDR math (3 reserved addresses per subnet), and full 30-minute idle suspend/restore support.
 - **Cert Prep for OCI Foundations (1Z0-1085) and Architect Associate (1Z0-1072):** 48 new original practice questions (24 each — 213 total across all four clouds) with explanations for every option, study notes, timed mock exam, and deep links to hands-on labs.
 - **Verification:** 64/64 unit tests, 99/99 live OCI API tests against `floci/floci-oci:0.9.1` (`oci` CLI, Terraform apply/destroy, workspace isolation, labs 1–6), 15/15 OCI browser UI tests (0 console errors), 97/97 Updates & PIN UI tests, 39/39 idle-suspend UI tests, full Docker image build (`INSTALL_OCI=1` and default) with offline `--network none` `oci --version` and `terraform init` smoke verification, and clean `bash -n` / `shellcheck -x` on all installer and updater scripts.
+
+## Phase 2 — Cloud Simulator v2.6 (2026-12-25)
+Added **6 Guided Courses / Learning Paths** and **10 new specialty, networking, security, CloudOps, and Terraform Cert Prep tracks** (240 new questions — 453 total across 18 exams).
+- **10 new Cert Prep tracks (24 original scenario questions each, every option explained):**
+  - **HashiCorp Terraform Associate (`TA-003`)** under a new **Terraform** tab in Cert Prep.
+  - **AWS:** CloudOps / SysOps (`SOA-C03`), Advanced Networking Specialty (`ANS-C01`), Security Specialty (`SCS-C02`).
+  - **Azure:** Network Engineer Associate (`AZ-700`), Security Engineer Associate (`AZ-500`).
+  - **Google Cloud:** Professional Cloud Network Engineer (`PCNE`), Professional Cloud Security Engineer (`PCSE`).
+  - **Oracle Cloud (OCI):** OCI Networking Professional (`1Z0-1124`), OCI Security Professional (`1Z0-1104`).
+  - Added dedicated per-exam study notes reachable directly from the Study notes tab and fixed the vendor score note for Oracle and HashiCorp.
+- **6 Guided Courses (`Courses` button in the top bar):** *Cloud Networking 101*, *Load Balancing, TLS & Outage Troubleshooting*, *IAM, Least Privilege & Zero Trust*, *Terraform from Scratch*, *Hybrid & Enterprise Networking*, and *Multi-Cloud Architect Track* — each with difficulty badge, estimated time, live completion progress bar computed from existing lab and Cert Prep progress, and direct **Open Lab**, **Read Notes**, and **Practice Exam** links (gracefully marking disabled optional clouds as `Cloud off` while keeping notes and questions usable).
+- **Verification:** 66/66 unit tests (validating all 18 exams, domain weights, and all 6 courses), 126/126 headless Chrome Courses & Certs UI tests (0 console errors, 0 external requests, including AWS-only mode), 97/97 Updates & PIN UI tests (including 1280px header fit), and 39/39 idle-suspend UI tests.

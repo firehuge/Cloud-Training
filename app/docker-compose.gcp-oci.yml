@@ -2,4 +2,4 @@
 # the tools has a name of its own, and an earlier image stays on the server until it is not needed any more.
 services:
   web:
-    image: cloud-packet-tracer-web:2.5.0-gcp-oci
+    image: cloud-packet-tracer-web:2.6.0-gcp-oci

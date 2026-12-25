@@ -207,7 +207,7 @@ test('S3 from a private server needs an endpoint and IAM', () => {
 // ---------- exam content ----------
 const { QUESTIONS, EXAMS, TOPICS } = await import('../public/questions.js');
 const core = await import('../public/exam-core.js'), { ROWS } = await import('../public/crosscloud.js'), { NOTES, AZURE_NOTES, GCP_NOTES } = await import('../public/study.js'), { LABS } = await import('../server/labs.js'), { AZURE_LABS } = await import('../server/labs-azure.js'), { GCP_LABS } = await import('../server/labs-gcp.js'), { OCI_LABS } = await import('../server/labs-oci.js'), { OCI_NOTES } = await import('../public/study.js');
-const labsOf = (cloud) => ({ aws: LABS, azure: AZURE_LABS, gcp: GCP_LABS, oci: OCI_LABS })[cloud], notesOf = (cloud) => ({ aws: NOTES, azure: AZURE_NOTES, gcp: GCP_NOTES, oci: OCI_NOTES })[cloud];
+const labsOf = (cloud) => ({ aws: LABS, azure: AZURE_LABS, gcp: GCP_LABS, oci: OCI_LABS, terraform: [...LABS, ...AZURE_LABS, ...GCP_LABS, ...OCI_LABS] })[cloud], notesOf = (cloud) => ({ aws: NOTES, azure: AZURE_NOTES, gcp: GCP_NOTES, oci: OCI_NOTES })[cloud];
 test('question bank is complete and consistent', () => {
   assert.ok(QUESTIONS.length >= 40); assert.equal(new Set(QUESTIONS.map((q) => q.id)).size, QUESTIONS.length); assert.equal(new Set(QUESTIONS.map((q) => q.text)).size, QUESTIONS.length);
   for (const q of QUESTIONS) {
@@ -650,4 +650,50 @@ test('Oracle Cloud keeps three addresses in a subnet', () => {
 test('the cloud list allows AWS plus any subset of Azure, Google Cloud and Oracle Cloud', () => {
   assert.deepEqual(CLOUD_SETS, ['aws', 'aws,azure', 'aws,gcp', 'aws,oci', 'aws,azure,gcp', 'aws,azure,oci', 'aws,gcp,oci', 'aws,azure,gcp,oci']);
   for (const bad of ['oci', 'azure', 'aws,oci,gcp', 'aws,azure,gcp,oci,aws', 'aws,OCI']) assert.ok(!CLOUD_SETS.includes(bad), bad);
+});
+
+// ---------- specialty exams and guided courses (v2.6.0) ----------
+const { COURSES, courseProgress } = await import('../public/courses.js'), { EXAM_NOTES } = await import('../public/study.js');
+const ALL_LAB_IDS = new Set([...LABS, ...AZURE_LABS, ...GCP_LABS, ...OCI_LABS].map((l) => l.id));
+test('eighteen exams and 453 original questions, with valid specialty content', () => {
+  assert.equal(Object.keys(EXAMS).length, 18); assert.ok(QUESTIONS.length >= 453);
+  for (const e of ['tf003', 'soa', 'ans', 'scs', 'az700', 'az500', 'pcne', 'pcse', 'ocinet', 'ocisec']) {
+    assert.ok(EXAMS[e], e); assert.equal(core.questionsFor(e).length, 24, e);
+    assert.equal(EXAMS[e].domains.reduce((n, d) => n + d.weight, 0), 100, e);
+    assert.ok(EXAM_NOTES[e], `notes for ${e}`);
+    const topics = new Set(core.questionsFor(e).map((q) => q.topic));
+    assert.deepEqual(Object.keys(EXAM_NOTES[e]).sort(), [...topics].sort(), e);
+    for (const n of Object.values(EXAM_NOTES[e])) { assert.ok(n.points.length >= 1); for (const l of n.labs) assert.ok(ALL_LAB_IDS.has(l), l); }
+  }
+  assert.equal(EXAMS.tf003.cloud, 'terraform'); assert.equal(EXAMS.tf003.code, 'TA-003');
+  assert.deepEqual(['soa', 'ans', 'scs'].map((e) => EXAMS[e].cloud), ['aws', 'aws', 'aws']);
+  assert.deepEqual(['az700', 'az500'].map((e) => EXAMS[e].cloud), ['azure', 'azure']);
+  assert.deepEqual(['pcne', 'pcse'].map((e) => EXAMS[e].cloud), ['gcp', 'gcp']);
+  assert.deepEqual(['ocinet', 'ocisec'].map((e) => EXAMS[e].cloud), ['oci', 'oci']);
+  for (const q of QUESTIONS) { assert.ok(q.options.length >= 4, q.id); assert.ok(q.options.every(([a, b]) => a && b.length > 15), q.id); }
+});
+test('six guided courses point at real labs and exams, and progress follows lab and cert results', () => {
+  assert.equal(COURSES.length, 6); assert.equal(new Set(COURSES.map((c) => c.id)).size, 6);
+  for (const c of COURSES) {
+    assert.ok(c.level && c.minutes > 0 && c.summary && c.modules.length >= 3, c.id);
+    for (const m of c.modules) for (const s of m.steps) {
+      if (s.kind === 'lab') assert.ok(ALL_LAB_IDS.has(s.lab), `${c.id} ${s.lab}`);
+      if (s.kind === 'notes') { assert.ok(EXAMS[s.exam], s.exam); assert.ok(QUESTIONS.some((q) => q.exam === s.exam && q.topic === s.topic), `${c.id} ${s.exam} ${s.topic}`); }
+      if (s.kind === 'exam') { assert.ok(EXAMS[s.exam], s.exam); assert.ok(s.need >= 1 && s.need <= core.questionsFor(s.exam).length, c.id); }
+    }
+    const empty = courseProgress(c, { labs: [], answers: {}, clouds: ['aws', 'azure', 'gcp', 'oci'] });
+    assert.equal(empty.done, 0, c.id); assert.ok(empty.total > 0);
+  }
+  const tf = COURSES.find((c) => c.id === 'terraform');
+  const all = courseProgress(tf, { clouds: ['aws', 'azure', 'gcp', 'oci'] });
+  const awsOnly = courseProgress(tf, { clouds: ['aws'] });
+  assert.equal(all.total - awsOnly.total, 3, 'labs of clouds that are off are left out of the count');
+  const labDone = courseProgress(tf, { labs: [{ id: 'lab1', done: true }, { id: 'lab6', done: false }], clouds: ['aws'] });
+  assert.equal(labDone.done, 1);
+  const noteQ = QUESTIONS.find((q) => q.exam === 'tf003' && q.topic === 'terraform');
+  const read = courseProgress(tf, { answers: { [noteQ.id]: { ok: false } }, clouds: ['aws'] });
+  assert.equal(read.done, 1, 'trying a question on the notes topic completes the reading step');
+  const right = Object.fromEntries(core.questionsFor('tf003').slice(0, 8).map((q) => [q.id, { ok: true }]));
+  const checked = courseProgress(tf, { answers: right, clouds: ['aws'] });
+  assert.ok(checked.steps.some((s) => s.kind === 'exam' && s.done));
 });

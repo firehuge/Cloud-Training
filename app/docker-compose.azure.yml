@@ -22,7 +22,7 @@ services:
     build:
       context: .
       target: azure
-    image: cloud-packet-tracer-web:2.5.0-azure
+    image: cloud-packet-tracer-web:2.6.0-azure
     environment:
       AZURE_ENDPOINT: http://floci-az:4577
       ENABLED_CLOUDS: aws,azure
