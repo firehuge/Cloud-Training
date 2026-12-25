@@ -11,6 +11,8 @@ import { LABS } from './labs.js';
 import { AZURE_LABS } from './labs-azure.js';
 import { GCP_LABS } from './labs-gcp.js';
 import { OCI_LABS } from './labs-oci.js';
+import { DRILLS } from './drills.js';
+import { setCohort, cleanCohort } from './workspaces.js';
 
 /**
  * Admin Server Status Dashboard. It is off until ADMIN_PASSWORD (or, failing that, APP_PASSWORD) is set.
@@ -112,6 +114,43 @@ function completedLabs(progress) {
   }
   return n;
 }
+/** Which built-in labs and break-fix drills a workspace has finished, as catalog IDs. */
+function completions(progress) {
+  const labsDone = [], drillsDone = [];
+  for (const [cloud, [labs, spaces]] of Object.entries(LAB_SETS)) {
+    for (const l of labs) if (spaces.some((e) => l.steps.every((s) => progress?.[e + ':' + l.id + '.' + s.id]))) labsDone.push(l.id);
+    for (const d of DRILLS.filter((x) => x.cloud === cloud)) if (spaces.some((e) => progress?.[e + ':' + d.project + '.done'])) drillsDone.push(d.id);
+  }
+  return { labsDone, drillsDone };
+}
+const customLabCount = (dir) => { try { const l = JSON.parse(fs.readFileSync(path.join(dir, 'custom-labs.json'), 'utf8')).labs; return Array.isArray(l) ? l.length : 0; } catch { return 0; } };
+
+export const heatmapCatalog = () => ({
+  labs: Object.entries(LAB_SETS).flatMap(([cloud, [labs]]) => labs.map((l, i) => ({ id: l.id, cloud, number: i + 1, title: l.title }))),
+  drills: DRILLS.map((d) => ({ id: d.id, cloud: d.cloud, title: d.title, severity: d.severity })),
+});
+
+/**
+ * Completion counts per built-in lab and drill. cohort: undefined = all workspaces, '' = workspaces without a cohort,
+ * otherwise only workspaces with that tag (case-insensitive).
+ */
+export function buildHeatmap(workspaces, cohort) {
+  const wanted = cohort === undefined || cohort === null || cohort === 'all' ? null : String(cohort).toLowerCase();
+  const rows = workspaces.filter((w) => wanted === null || (w.cohort || '').toLowerCase() === wanted);
+  const total = rows.length;
+  const cat = heatmapCatalog();
+  const cell = (item, key) => {
+    const completed = rows.filter((w) => (w[key] || []).includes(item.id)).length;
+    return { ...item, completed, total, pct: total ? Math.round((100 * completed) / total) : 0 };
+  };
+  const labs = cat.labs.map((l) => cell(l, 'labsDone')), drills = cat.drills.map((d) => cell(d, 'drillsDone'));
+  const all = [...labs.map((x) => ({ ...x, kind: 'lab' })), ...drills.map((x) => ({ ...x, kind: 'drill' }))];
+  const lowest = total ? Math.min(...all.map((x) => x.completed)) : 0;
+  const stuck = total ? all.filter((x) => x.completed === lowest && x.completed < total).sort((a, b) => a.completed - b.completed).slice(0, 5).map((x) => ({ id: x.id, kind: x.kind, cloud: x.cloud, title: x.title, completed: x.completed, total, pct: x.pct })) : [];
+  return { total, labs, drills, stuck };
+}
+export const cohortList = (workspaces) => [...new Set(workspaces.map((w) => w.cohort).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+
 const readMeta = (dir) => { try { return JSON.parse(fs.readFileSync(path.join(dir, 'meta.json'), 'utf8')); } catch { return null; } };
 
 async function workspaceInfo(id, now) {
@@ -137,6 +176,9 @@ async function workspaceInfo(id, now) {
     clouds,
     completedLabs: meta ? completedLabs(meta.progress || ws.progress) : 0,
     engine: ws.engine, cloud: ws.cloud,
+    cohort: typeof ws.cohort === 'string' ? ws.cohort : '',
+    ...completions(meta?.progress || ws.progress || {}),
+    customLabs: customLabCount(dir),
   };
 }
 
@@ -169,6 +211,8 @@ export async function adminStatus() {
     concurrency: getConcurrencyStatus(),
     summary,
     workspaces,
+    cohorts: cohortList(workspaces),
+    heatmap: buildHeatmap(workspaces),
     at: new Date(now).toISOString(),
   };
 }
@@ -182,12 +226,12 @@ export function csvCell(value) {
 }
 
 export function workspacesCsv(workspaces) {
-  const header = ['workspace_id', 'state', 'has_pin', 'last_activity_at', 'idle_minutes', 'disk_bytes', 'clouds', 'completed_labs'];
+  const header = ['workspace_id', 'state', 'has_pin', 'last_activity_at', 'idle_minutes', 'disk_bytes', 'clouds', 'completed_labs', 'cohort'];
   const lines = [header.join(',')];
   for (const w of workspaces) {
     lines.push([
       w.id, w.state, w.hasPin ? 'true' : 'false', w.lastActivityAt || '', w.idleMinutes === null || w.idleMinutes === undefined ? '' : w.idleMinutes,
-      w.diskBytes ?? 0, (w.clouds || []).join(' '), w.completedLabs ?? 0,
+      w.diskBytes ?? 0, (w.clouds || []).join(' '), w.completedLabs ?? 0, w.cohort || '',
     ].map(csvCell).join(','));
   }
   return lines.join('\r\n') + '\r\n';
@@ -234,6 +278,14 @@ export function adminRouter({ forgetTopo = () => {} } = {}) {
     return getWorkspace(id);
   };
   const one = async (id) => (await workspaceInfo(id, Date.now()));
+
+  r.post('/workspace/:id/cohort', async (req, res) => {
+    const ws = await load(req);
+    let cohort;
+    try { cohort = cleanCohort(req.body?.cohort); } catch (e) { throw new UserError(e.message); }
+    setCohort(ws, cohort);
+    res.json({ ok: true, id: ws.name, cohort, workspace: await one(ws.name) });
+  });
 
   r.post('/workspaces/:id/pause', async (req, res) => {
     const ws = await load(req);

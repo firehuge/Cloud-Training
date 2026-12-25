@@ -61,12 +61,14 @@ export function assistTools(ctx) {
 
   const isDrill = (p) => /^(drill[1-3]|(azure|gcp|oci)-drill[1-3])$/.test(p || '');
   const drillIdOf = (p) => (p.startsWith('drill') ? 'aws-' + p : p);
+  const isCustom = (p) => /^custom-[a-z0-9][a-z0-9-]{0,47}$/.test(p || '');
   const isLab = (p) => /^(lab([1-9]|1[0-2])|(azure|gcp|oci)-lab([1-9]|1[0-2]))$/.test(p || '');
 
   async function reference(project) {
     if (cache.has(project)) return cache.get(project);
     let r = null;
     if (isLab(project)) r = await api(`/labs/${project}/assist`);
+    else if (isCustom(project)) r = await api('/custom-labs/' + project + '/assist');
     else if (isDrill(project)) { const s = await api(`/drills/${drillIdOf(project)}/solution`); r = { id: drillIdOf(project), hints: ctx.drillHints(drillIdOf(project)), solution: s.solution }; }
     if (r) cache.set(project, r);
     return r;
@@ -86,7 +88,7 @@ export function assistTools(ctx) {
   bar.parentElement.insertBefore(panel, bar);
 
   function buttonsUi() {
-    const ok = isLab(S.project) || isDrill(S.project);
+    const ok = isLab(S.project) || isDrill(S.project) || isCustom(S.project);
     hintsBtn.hidden = !ok; diffBtn.hidden = !ok;
     const n = hintState.get(S.project) || 0;
     hintsBtn.textContent = n >= 3 ? 'Hints (3/3)' : `Hint (${n + 1}/3)`;
@@ -269,5 +271,5 @@ export function assistTools(ctx) {
     if (!drawer.hidden && sel) inspectorFor(sel.dataset.id);
   }, 50));
 
-  return { buttonsUi, reference, isDrill, isLab, openDiff, copyText };
+  return { buttonsUi, reference, isDrill, isLab, openDiff, copyText, forget: (p) => cache.delete(p) };
 }

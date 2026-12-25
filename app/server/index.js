@@ -38,6 +38,8 @@ import { OCI_LABS } from './labs-oci.js';
 import { adminRouter } from './admin.js';
 import { findLab, hintsFor, labCloud, solutionFiles } from './hints.js';
 import { DRILLS, drillById, publicDrill, verifyDrill } from './drills.js';
+import { readCustom, publicCustom, saveCustom, deleteCustom, findCustom, exportPack, importPack, verifyCustom, markCustomDone, customDone, isCustomProject, CUSTOM_ID } from './custom-labs.js';
+import { setCohort } from './workspaces.js';
 import { ensureActive, idleStatus, isSuspended, jobEnd, jobStart, restoreWorkspace, startSweeper, suspendWorkspace, touch } from './idle.js';
 
 const app = express();
@@ -53,6 +55,7 @@ app.use((req, res, next) => {
 app.get('/healthz', (_req, res) => res.json({ ok: true }));
 app.use(express.static(path.join(ROOT, 'public')));
 app.use('/api/workspace/import', express.json({ limit: '6mb' }));
+app.use('/api/custom-labs/import', express.json({ limit: '5mb' }));
 app.use(express.json({ limit: '1mb' }));
 
 // The admin dashboard is for the whole server, so workspace names and PINs do not apply to it.
@@ -145,7 +148,7 @@ api.post('/workspace/pin', (req, res) => {
   saveWorkspace(ws); unlock(req, res, ws); res.json({ ok: true, name: ws.name, pin: !!ws.pin });
 });
 
-const info = (ws) => { const space = spaceOf(ws) + ':'; return { name: ws.name, pin: !!ws.pin, cloud: ws.cloud, clouds: ENABLED_CLOUDS, engine: ws.engine, account: accountId(ws), progress: Object.fromEntries(Object.entries(ws.progress).filter(([k]) => k.startsWith(space)).map(([k, v]) => [k.slice(space.length), v])) }; };
+const info = (ws) => { const space = spaceOf(ws) + ':'; return { name: ws.name, pin: !!ws.pin, cloud: ws.cloud, clouds: ENABLED_CLOUDS, engine: ws.engine, cohort: ws.cohort || '', account: accountId(ws), progress: Object.fromEntries(Object.entries(ws.progress).filter(([k]) => k.startsWith(space)).map(([k, v]) => [k.slice(space.length), v])) }; };
 const engineDown = (ws, what) => new UserError(`The simulated ${CLOUD_NAMES[ws.cloud]} engine is not running${what}`, 503);
 const awsOnly = (req, _res, next) => { if (req.ws.cloud !== 'aws') throw new UserError('This tool works with AWS. Pick AWS at the top of the page.'); next(); };
 api.get('/workspace', (req, res) => res.json(info(req.ws)));
@@ -158,6 +161,7 @@ api.post('/workspace/cloud', (req, res) => {
   if (!ENABLED_CLOUDS.includes(req.body.cloud)) throw new UserError(howToEnable(req.body.cloud));
   req.ws.cloud = req.body.cloud; saveWorkspace(req.ws); topo.delete(req.ws.name); res.json(info(req.ws));
 });
+api.post('/workspace/cohort', (req, res) => { const cohort = setCohort(req.ws, req.body?.cohort); res.json({ ok: true, cohort }); });
 api.post('/workspace/reset', (req, res) => { if (req.ws.idle) { req.ws.idle.suspended = false; } fs.rmSync(path.join(req.ws.dir, 'suspended'), { recursive: true, force: true }); resetWorkspace(req.ws); topo.delete(req.ws.name); res.json(info(req.ws)); });
 
 api.get('/workspace/export', (req, res) => {
@@ -304,7 +308,12 @@ api.put('/projects/:p/files/:name', (req, res) => {
   fs.writeFileSync(path.join(dir, req.params.name), req.body.content); res.json({ ok: true });
 });
 api.delete('/projects/:p/files/:name', (req, res) => { checkFile(req.params.name, ''); fs.rmSync(path.join(projectDir(req.ws, req.params.p), req.params.name), { force: true }); res.json({ ok: true }); });
-api.post('/projects/:p/restore', (req, res) => { projectDir(req.ws, req.params.p); fs.cpSync(path.join(ROOT, 'labs', req.params.p), projectDir(req.ws, req.params.p), { recursive: true }); freshen(req.ws, req.params.p, true); res.json({ ok: true }); });
+api.post('/projects/:p/restore', (req, res) => {
+  if (isCustomProject(req.params.p)) {
+    const lab = findCustom(req.ws, req.params.p); if (!lab) throw new UserError('Unknown project.');
+    fs.writeFileSync(path.join(projectDir(req.ws, req.params.p), 'main.tf'), lab.starterTf); return res.json({ ok: true });
+  }
+  projectDir(req.ws, req.params.p); fs.cpSync(path.join(ROOT, 'labs', req.params.p), projectDir(req.ws, req.params.p), { recursive: true }); freshen(req.ws, req.params.p, true); res.json({ ok: true }); });
 api.get('/projects/:p/state', (req, res) => res.json(tfState(projectDir(req.ws, req.params.p)).map(({ attributes, ...r }) => r)));
 
 // ---------- labs ----------
@@ -374,6 +383,48 @@ api.post('/drills/:id/verify', async (req, res) => {
   const r = verifyDrill(d, tf, t);
   if (r.passed) { ws.progress[`${spaceOf(ws)}:${d.project}.done`] = true; saveWorkspace(ws); }
   res.json({ ...r, done: drillDone(ws, d) });
+});
+
+// ---------- v3.2.0: custom labs and JSON lab packs ----------
+const customFor = (req) => {
+  const id = req.params.id;
+  if (!CUSTOM_ID.test(id || '')) throw new UserError('Unknown custom lab.', 404);
+  const lab = findCustom(req.ws, id); if (!lab) throw new UserError('There is no custom lab "' + id + '".', 404);
+  return lab;
+};
+api.get('/custom-labs', (req, res) => { const labs = readCustom(req.ws); res.json({ labs: labs.map((l) => publicCustom(req.ws, l)), max: 50, cohort: req.ws.cohort || '' }); });
+api.post('/custom-labs', (req, res) => { const lab = saveCustom(req.ws, req.body || {}); res.status(201).json(publicCustom(req.ws, lab)); });
+api.get('/custom-labs/export', (req, res) => {
+  const { pack, filename } = exportPack(req.ws, req.query.id ? String(req.query.id) : undefined);
+  res.set('Content-Disposition', 'attachment; filename="' + filename + '"');
+  res.type('application/json').send(JSON.stringify(pack, null, 2));
+});
+api.post('/custom-labs/import', (req, res) => {
+  const body = req.body || {};
+  const pack = body && typeof body === 'object' && body.pack !== undefined ? body.pack : body;
+  res.json(importPack(req.ws, pack, body?.mode === 'replace' ? 'replace' : 'keep'));
+});
+api.get('/custom-labs/:id', (req, res) => res.json(publicCustom(req.ws, customFor(req))));
+api.put('/custom-labs/:id', (req, res) => { const lab = customFor(req); res.json(publicCustom(req.ws, saveCustom(req.ws, req.body || {}, { id: lab.id }))); });
+api.delete('/custom-labs/:id', (req, res) => { const lab = customFor(req); deleteCustom(req.ws, lab.id); res.json({ ok: true, deleted: lab.id }); });
+/** Opens the custom lab folder in its own cloud. restart: true puts the starter Terraform back. */
+api.post('/custom-labs/:id/load', (req, res) => {
+  const lab = customFor(req);
+  if (!ENABLED_CLOUDS.includes(lab.cloud)) throw new UserError(howToEnable(lab.cloud));
+  if (lab.cloud !== req.ws.cloud) throw new UserError('This custom lab is on ' + CLOUD_NAMES[lab.cloud] + '. Switch to ' + CLOUD_NAMES[lab.cloud] + ' first.');
+  const dir = projectDir(req.ws, lab.id), file = path.join(dir, 'main.tf');
+  if (req.body?.restart || !fs.existsSync(file)) fs.writeFileSync(file, lab.starterTf);
+  res.json({ project: lab.id, cloud: lab.cloud });
+});
+api.get('/custom-labs/:id/assist', (req, res) => { const lab = customFor(req); res.json({ id: lab.id, cloud: lab.cloud, title: lab.title, hints: lab.hints, solution: { 'main.tf': lab.solutionTf } }); });
+api.post('/custom-labs/:id/verify', (req, res) => {
+  const lab = customFor(req), ws = req.ws;
+  if (lab.cloud !== ws.cloud) throw new UserError('This custom lab is on ' + CLOUD_NAMES[lab.cloud] + '. Switch to ' + CLOUD_NAMES[lab.cloud] + ' first.');
+  const file = path.join(projectDir(ws, lab.id), 'main.tf');
+  const tf = fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+  const r = verifyCustom(lab, tf);
+  if (r.passed) markCustomDone(ws, lab.id);
+  res.json({ ...r, done: customDone(ws, lab.id) });
 });
 
 // ---------- logs ----------

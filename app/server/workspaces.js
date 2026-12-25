@@ -30,9 +30,9 @@ export function forgetWorkspace(name) { cache.delete(name); creds.clear(); }
 export const isUsed = (ws) => fs.existsSync(ws.dir);
 export function saveWorkspace(ws) {
   fs.mkdirSync(ws.dir, { recursive: true });
-  const { cloud, gen, azureGen, gcpGen, ociGen, engine, progress, history, exam, pin, idle } = ws;
+  const { cloud, gen, azureGen, gcpGen, ociGen, engine, progress, history, exam, pin, idle, cohort } = ws;
   const file = path.join(ws.dir, 'meta.json');
-  fs.writeFileSync(file + '.tmp', JSON.stringify({ cloud, gen, azureGen, gcpGen, ociGen, engine, progress, history: history.slice(-200), exam, pin, ...(idle ? { idle } : {}) }, null, 1), { mode: 0o600 });
+  fs.writeFileSync(file + '.tmp', JSON.stringify({ cloud, gen, azureGen, gcpGen, ociGen, engine, progress, history: history.slice(-200), exam, pin, ...(idle ? { idle } : {}), ...(cohort ? { cohort } : {}) }, null, 1), { mode: 0o600 });
   fs.renameSync(file + '.tmp', file);
 }
 /** Where this workspace is working now: one of the AWS engines, azure or gcp. Files and progress are kept per space. */
@@ -77,13 +77,17 @@ export function accountId(ws) {
 export const PROJECT = /^(sandbox|lab([1-9]|1[0-2]))$/, AZURE_PROJECT = /^azure-(sandbox|lab([1-9]|1[0-2]))$/, GCP_PROJECT = /^gcp-(sandbox|lab([1-9]|1[0-2]))$/, OCI_PROJECT = /^oci-(sandbox|lab([1-9]|1[0-2]))$/;
 const DRILL = { azure: /^azure-drill[1-3]$/, gcp: /^gcp-drill[1-3]$/, oci: /^oci-drill[1-3]$/ };
 /** Lab, sandbox and incident-drill folders of one space. */
-export const projectIn = (space, project) => ({ azure: AZURE_PROJECT, gcp: GCP_PROJECT, oci: OCI_PROJECT }[space] || PROJECT).test(project || '') || (DRILL[space] || /^drill[1-3]$/).test(project || '');
+const CUSTOM = /^custom-[a-z0-9][a-z0-9-]{0,47}$/;
+/** Lab, sandbox, incident-drill and custom-lab folders of one space. */
+export const projectIn = (space, project) => ({ azure: AZURE_PROJECT, gcp: GCP_PROJECT, oci: OCI_PROJECT }[space] || PROJECT).test(project || '') || (DRILL[space] || /^drill[1-3]$/).test(project || '') || CUSTOM.test(project || '');
 export function projectDir(ws, project) {
   if (!projectIn(spaceOf(ws), project)) throw new UserError('Unknown project.');
   const dir = path.join(ws.dir, folderOf(ws), project);
   if (!fs.existsSync(dir)) {
     fs.mkdirSync(dir, { recursive: true });
-    fs.cpSync(path.join(ROOT, 'labs', project), dir, { recursive: true });
+    // Custom labs have no folder in labs/; their starter is written when the lab is opened.
+    if (CUSTOM.test(project)) fs.writeFileSync(path.join(dir, 'main.tf'), customStarter(ws, project));
+    else fs.cpSync(path.join(ROOT, 'labs', project), dir, { recursive: true });
   }
   return dir;
 }
@@ -119,4 +123,28 @@ export async function engineHealth(name) {
   } catch { /* still booting or not deployed */ }
   health[name] = { at: Date.now(), value };
   return value;
+}
+
+/** Starter Terraform of a custom lab, read straight from the workspace's custom-labs.json. */
+function customStarter(ws, project) {
+  try { const l = (JSON.parse(fs.readFileSync(path.join(ws.dir, 'custom-labs.json'), 'utf8')).labs || []).find((x) => x.id === project); return typeof l?.starterTf === 'string' ? l.starterTf : ''; } catch { return ''; }
+}
+
+// ---------- v3.2.0: cohort / team tag ----------
+export const COHORT = /^[A-Za-z0-9 _.-]{0,32}$/;
+/** Trims, collapses spaces and drops characters outside [A-Za-z0-9 _.-]; longer than 32 is refused. */
+export function cleanCohort(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'string') throw new UserError('The cohort tag must be text.');
+  let out = '';
+  for (const ch of value) if (/[A-Za-z0-9 _.-]/.test(ch)) out += ch;
+  out = out.replace(/ +/g, ' ').trim();
+  if (out.length > 32) throw new UserError('A cohort tag can be up to 32 characters.');
+  return out;
+}
+export function setCohort(ws, value) {
+  const c = cleanCohort(value);
+  if (c) ws.cohort = c; else delete ws.cohort;
+  saveWorkspace(ws);
+  return c;
 }

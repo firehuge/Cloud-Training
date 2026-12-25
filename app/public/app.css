@@ -195,3 +195,29 @@ h4.sub{margin:14px 0 4px;font-size:14px}.dom.missing{opacity:.6}.reviewFilter{ma
 .fcFace{position:absolute;inset:0;backface-visibility:hidden;display:flex;flex-direction:column;gap:10px;justify-content:center;align-items:center;text-align:center;padding:22px;border:1px solid var(--line);border-radius:12px;background:var(--panel)}.fcBack{transform:rotateY(180deg);background:var(--raise);border-color:#4a6076}.fcFace small{color:var(--dim);text-transform:uppercase;letter-spacing:.6px;font-size:11px}.fcText{font-size:18px;line-height:1.45}.fcTip{display:block;color:var(--packet);white-space:normal;overflow-wrap:anywhere}
 .fcRow{margin-top:12px}.goodBtn{border-color:var(--good)}.warnBtn{border-color:var(--warn)}.fcState{font-weight:600}
 @media (prefers-reduced-motion: reduce){.fcCard{transition:none;transform:none!important}.fcFace{backface-visibility:visible}.fcBack{transform:none;display:none}.fcCard.flipped .fcFront{display:none}.fcCard.flipped .fcBack{display:flex}}
+
+/* v3.2.0: custom labs, cohort tags and the completion heatmap */
+.customEntry{border-color:var(--packet)}
+.customCard{cursor:default}.customCard .row{margin-top:6px;flex-wrap:wrap}
+.customTools{flex-wrap:wrap}
+#customForm .field{display:grid;gap:3px;margin:6px 0}#customForm .field span{font-size:12.5px;color:var(--dim)}
+#customForm textarea{background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px;width:100%;resize:vertical}
+#customForm .row .field{flex:1}
+.checkRow{display:grid;grid-template-columns:1fr auto;gap:4px;border:1px solid var(--line);border-radius:6px;padding:6px;margin:0 0 6px}
+.checkRow select,.checkRow input{grid-column:1}.checkRow button{grid-column:2;grid-row:1}
+.customScenario{white-space:pre-wrap}
+.cohortTag{display:inline-block;border:1px solid var(--packet);border-radius:10px;padding:0 7px;font-size:12px}
+.cohortEdit{display:flex;gap:4px;align-items:center}.cohortEdit input{width:110px}
+.cohortFilter{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--dim)}
+.heatmap{border:1px solid var(--line);border-radius:8px;padding:10px;margin-top:12px;background:var(--raise)}
+.heatHead{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}.heatmap h3{margin:0;font-size:15px}.heatmap h4{margin:8px 0 4px;font-size:12.5px;color:var(--dim)}
+.heatLegend{font-size:12px;margin:4px 0}.heatKey{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-2px;margin-left:6px;border:1px solid var(--line)}
+.heatRow{display:flex;gap:8px;align-items:center;margin:3px 0}.heatLabel{width:48px;font-size:12px;color:var(--dim)}
+.heatCells{display:grid;grid-template-columns:repeat(12,minmax(44px,1fr));gap:4px;flex:1}
+.heatRow:has(.heatCell[data-kind=drill]) .heatCells{grid-template-columns:repeat(3,minmax(44px,90px))}
+.heatCell{display:flex;flex-direction:column;align-items:center;border-radius:5px;padding:3px 2px;font-size:11px;border:1px solid var(--line);line-height:1.25}
+.heatCell small{opacity:.85}
+.h0{background:var(--panel);color:var(--dim)}.h1{background:#5a4a1c;color:#f6e3a1}.h2{background:#7a5a14;color:#fff1c2}.h3{background:#1f5a38;color:#d8f8e4}
+.heatKey.h0{background:var(--panel)}.heatKey.h1{background:#5a4a1c}.heatKey.h2{background:#7a5a14}.heatKey.h3{background:#1f5a38}
+.heatCell.stuck{outline:2px solid var(--bad);outline-offset:-1px}.heatKey.stuck{outline:2px solid var(--bad);outline-offset:-1px}
+.heatStuck{margin-top:8px;font-size:13px}.stuckItem{display:inline-block;margin:2px 8px 2px 0}

@@ -1078,7 +1078,7 @@ test('CSV cells are quoted and formula prefixes are neutralized', () => {
   for (const v of ['=1+1', '+cmd', '-2', '@sum', '\tx']) assert.equal(admin.csvCell(v), "'" + v, JSON.stringify(v));
   assert.equal(admin.csvCell('\rx'), '"\'\rx"');
   const csv = admin.workspacesCsv([{ id: '=evil', state: 'active', hasPin: false, lastActivityAt: null, idleMinutes: null, diskBytes: 12, clouds: ['aws', 'azure'], completedLabs: 2 }]);
-  assert.match(csv, /^workspace_id,state,has_pin,last_activity_at,idle_minutes,disk_bytes,clouds,completed_labs\r\n/);
+  assert.match(csv, /^workspace_id,state,has_pin,last_activity_at,idle_minutes,disk_bytes,clouds,completed_labs,cohort\r\n/);
   assert.match(csv, /'=evil/);
 });
 
@@ -1101,7 +1101,7 @@ test('admin CSV export is off with the dashboard, needs a session, and downloads
     assert.equal(r.headers.get('content-disposition'), 'attachment; filename="cloud-simulator-workspaces.csv"');
     const text = await r.text();
     const lines = text.trim().split(/\r?\n/);
-    assert.equal(lines[0], 'workspace_id,state,has_pin,last_activity_at,idle_minutes,disk_bytes,clouds,completed_labs');
+    assert.equal(lines[0], 'workspace_id,state,has_pin,last_activity_at,idle_minutes,disk_bytes,clouds,completed_labs,cohort');
     assert.ok(lines.some((l) => l.startsWith('alpha,')), text);
   } finally { await s.stop(); }
 });
@@ -1302,4 +1302,233 @@ test('v3.1 portable export/import preserves weak-domain history and flashcard ma
   assert.deepEqual(b.exam.study.cards, { mastered: [], review: ['fc-oci-02'] });
   examMod.clear(b);
   assert.deepEqual(b.exam.study.missed, []); assert.deepEqual(b.exam.study.cards.review, ['fc-oci-02']);
+});
+
+// ---------- v3.2.0: custom labs, lab packs, cohort tags, completion heatmap ----------
+const customMod = await import('../server/custom-labs.js');
+const wsMod = await import('../server/workspaces.js');
+const portable32 = await import('../server/portable.js');
+const sampleLab = (over = {}) => ({ title: 'Private Bucket', cloud: 'aws', difficulty: 'Intermediate', scenario: 'Create a private S3 bucket.', starterTf: '# start here\n', solutionTf: 'resource "aws_s3_bucket" "logs" {\n  bucket = "logs"\n}\n', hint1: 'Look at S3.', hint2: 'Use aws_s3_bucket.', hint3: 'resource "aws_s3_bucket" "logs"', checks: [{ type: 'hcl_resource', resourceType: 'aws_s3_bucket', label: 'A bucket is declared' }, { type: 'not_contains', value: 'public-read' }], ...over });
+
+test('v3.2 custom labs: create, read, update, delete, and IDs become custom-<slug>', () => {
+  const ws = getWorkspace('v32-crud-' + Date.now().toString(36));
+  const a = customMod.saveCustom(ws, sampleLab());
+  assert.equal(a.id, 'custom-private-bucket');
+  assert.deepEqual(a.hints, ['Look at S3.', 'Use aws_s3_bucket.', 'resource "aws_s3_bucket" "logs"']);
+  assert.equal(a.checks[1].label, 'main.tf does not contain "public-read"');
+  const b = customMod.saveCustom(ws, sampleLab({ title: 'Azure Net', cloud: 'AZURE', id: 'My Net!' }));
+  assert.equal(b.id, 'custom-my-net'); assert.equal(b.cloud, 'azure');
+  assert.throws(() => customMod.saveCustom(ws, sampleLab()), /already exists/);
+  const u = customMod.saveCustom(ws, sampleLab({ title: 'Renamed', difficulty: 'senior' }), { id: a.id });
+  assert.equal(u.id, a.id); assert.equal(u.title, 'Renamed'); assert.equal(u.difficulty, 'Senior');
+  assert.deepEqual(customMod.readCustom(ws).map((l) => l.id), ['custom-private-bucket', 'custom-my-net']);
+  const disk = JSON.parse(fs.readFileSync(path.join(ws.dir, 'custom-labs.json'), 'utf8'));
+  assert.equal(disk.labs.length, 2);
+  ws.progress['custom:custom-my-net.done'] = true;
+  customMod.deleteCustom(ws, 'custom-my-net');
+  assert.deepEqual(customMod.readCustom(ws).map((l) => l.id), ['custom-private-bucket']);
+  assert.equal(ws.progress['custom:custom-my-net.done'], undefined);
+  assert.throws(() => customMod.deleteCustom(ws, 'custom-my-net'), /no custom lab/);
+  assert.equal(customMod.findCustom(ws, '../../etc/passwd'), undefined);
+});
+
+test('v3.2 custom labs: invalid cloud, difficulty, oversized fields, traversal IDs and bad checks are rejected', () => {
+  const bad = (over, re) => assert.throws(() => customMod.cleanLab(sampleLab(over)), re, JSON.stringify(over).slice(0, 80));
+  bad({ cloud: 'ibm' }, /cloud/);
+  bad({ difficulty: 'Expert' }, /difficulty/);
+  bad({ title: '' }, /title/i);
+  bad({ title: 'x'.repeat(121) }, /120/);
+  bad({ scenario: 'x'.repeat(6001) }, /scenario/i);
+  bad({ starterTf: 'x'.repeat(60_001) }, /starter/i);
+  bad({ solutionTf: 'resource "a" "b" { provisioner "local-exec" {} }' }, /provisioner/);
+  bad({ hint2: 'x'.repeat(1501) }, /Hint 2/);
+  for (const id of ['../evil', 'a/b', '..', 'x\\y', 'custom-../x']) bad({ id }, /slash|\.\./);
+  bad({ checks: [{ type: 'regex', value: '(a+)+$' }] }, /type/);
+  bad({ checks: [{ type: 'contains', value: '' }] }, /text/);
+  bad({ checks: [{ type: 'contains', value: 'x'.repeat(201) }] }, /200/);
+  bad({ checks: [{ type: 'hcl_resource', resourceType: 'aws".*"' }] }, /resource type/);
+  bad({ checks: Array.from({ length: 21 }, () => ({ type: 'hcl_valid' })) }, /20/);
+  bad({ checks: 'nope' }, /list/);
+  assert.equal(customMod.cleanLab(sampleLab({ id: 'Custom-Foo_Bar' })).id, 'custom-foo-bar');
+  assert.equal(customMod.cleanLab(sampleLab({ title: '<img src=x onerror=alert(1)>' })).id, 'custom-img-src-x-onerror-alert-1');
+  const ws = getWorkspace('v32-cap-' + Date.now().toString(36));
+  for (let i = 0; i < 50; i++) customMod.saveCustom(ws, sampleLab({ title: 'Lab ' + i }));
+  assert.throws(() => customMod.saveCustom(ws, sampleLab({ title: 'One too many' })), /up to 50/);
+});
+
+test('v3.2 custom checks: contains, not_contains, hcl_resource and hcl_valid are literal and ignore comments', () => {
+  const lab = customMod.cleanLab(sampleLab({ checks: [
+    { type: 'contains', value: 'bucket = "logs"' },
+    { type: 'not_contains', value: 'public-read' },
+    { type: 'hcl_resource', resourceType: 'aws_s3_bucket', name: 'logs' },
+    { type: 'hcl_valid' },
+  ] }));
+  const good = 'resource "aws_s3_bucket" "logs" {\n  bucket = "logs"\n}\n';
+  assert.equal(customMod.verifyCustom(lab, good).passed, true);
+  const commented = '# resource "aws_s3_bucket" "logs" {\n# bucket = "logs"\n';
+  const r = customMod.verifyCustom(lab, commented);
+  assert.equal(r.passed, false); assert.deepEqual(r.results.map((x) => x.ok), [false, true, false, true]);
+  assert.equal(customMod.verifyCustom(lab, good + 'acl = "public-read"\n').passed, false);
+  assert.equal(customMod.verifyCustom(lab, good + '# acl = "public-read"\n').passed, true);
+  assert.equal(customMod.verifyCustom(lab, 'resource "aws_s3_bucket" "other" {\n  bucket = "logs"\n}\n').passed, false);
+  assert.equal(customMod.verifyCustom(lab, good + '}\n').passed, false, 'unbalanced braces fail hcl_valid');
+  assert.equal(customMod.verifyCustom(lab, '').passed, false);
+  // regex characters in a check are plain text
+  const rx = customMod.cleanLab(sampleLab({ checks: [{ type: 'contains', value: '(a+)+$' }] }));
+  assert.equal(customMod.verifyCustom(rx, 'aaaa').passed, false);
+  assert.equal(customMod.verifyCustom(rx, 'x (a+)+$ y').passed, true);
+  const ci = customMod.cleanLab(sampleLab({ checks: [{ type: 'contains', value: 'TAGS' }] }));
+  assert.equal(customMod.verifyCustom(ci, 'tags = {}').passed, true);
+  const cs = customMod.cleanLab(sampleLab({ checks: [{ type: 'contains', value: 'TAGS', caseSensitive: true }] }));
+  assert.equal(customMod.verifyCustom(cs, 'tags = {}').passed, false);
+  assert.equal(customMod.hasResource('myresource "a" "b" {}', 'a'), false);
+  assert.equal(customMod.hasResource('resource "a" "b" { x = 1 }', 'a', 'b'), true);
+});
+
+test('v3.2 lab packs: export/import round-trip, duplicates renamed, bad packs rejected', () => {
+  const src = getWorkspace('v32-pack-src-' + Date.now().toString(36)), dst = getWorkspace('v32-pack-dst-' + Date.now().toString(36));
+  customMod.saveCustom(src, sampleLab());
+  customMod.saveCustom(src, sampleLab({ title: 'GCP Net', cloud: 'gcp' }));
+  const all = customMod.exportPack(src);
+  assert.equal(all.pack.format, 'cloud-simulator-lab-pack-v1'); assert.equal(all.pack.labs.length, 2);
+  assert.equal(all.filename, 'cloud-simulator-lab-pack-' + src.name + '.json');
+  const one = customMod.exportPack(src, 'custom-gcp-net');
+  assert.equal(one.pack.labs.length, 1); assert.equal(one.filename, 'cloud-simulator-lab-pack-gcp-net.json');
+  const r1 = customMod.importPack(dst, JSON.stringify(all.pack));
+  assert.equal(r1.imported, 2);
+  assert.deepEqual(customMod.readCustom(dst).map(customMod.packLab ?? ((l) => l.id)), ['custom-private-bucket', 'custom-gcp-net']);
+  assert.deepEqual(customMod.readCustom(dst)[0].checks, customMod.readCustom(src)[0].checks);
+  assert.equal(customMod.readCustom(dst)[0].solutionTf, customMod.readCustom(src)[0].solutionTf);
+  const r2 = customMod.importPack(dst, one.pack);
+  assert.deepEqual(r2.renamed, [{ from: 'custom-gcp-net', to: 'custom-gcp-net-2' }]);
+  const trav = { ...all.pack, labs: [{ ...all.pack.labs[0], id: '../../evil' }] };
+  assert.throws(() => customMod.importPack(dst, trav), /slash|\.\./);
+  assert.throws(() => customMod.importPack(dst, { ...all.pack, format: 'other' }), /lab pack/);
+  assert.throws(() => customMod.importPack(dst, { ...all.pack, labs: [] }), /empty/);
+  assert.throws(() => customMod.importPack(dst, { ...all.pack, labs: Array.from({ length: 51 }, (_, i) => ({ ...all.pack.labs[0], id: 'custom-x' + i })) }), /50/);
+  assert.throws(() => customMod.importPack(dst, '{not json'), /JSON/);
+  assert.throws(() => customMod.importPack(dst, { ...all.pack, labs: [{ ...all.pack.labs[0], cloud: 'ibm' }] }), /Lab 1: .*cloud/);
+  assert.throws(() => customMod.importPack(dst, { ...all.pack, version: 2 }), /version/);
+  customMod.importPack(dst, one.pack, 'replace');
+  assert.deepEqual(customMod.readCustom(dst).map((l) => l.id), ['custom-gcp-net']);
+});
+
+test('v3.2 portable export/import preserves custom labs, custom lab completions and the cohort tag', () => {
+  const a = getWorkspace('v32-port-src-' + Date.now().toString(36)), b = getWorkspace('v32-port-dst-' + Date.now().toString(36));
+  customMod.saveCustom(a, sampleLab());
+  customMod.saveCustom(a, sampleLab({ title: 'OCI Lab', cloud: 'oci' }));
+  a.progress['custom:custom-private-bucket.done'] = true;
+  wsMod.setCohort(a, 'Cloud-101');
+  const x = JSON.parse(JSON.stringify(portable32.exportWorkspace(a)));
+  assert.equal(x.customLabs.length, 2); assert.equal(x.cohort, 'Cloud-101');
+  portable32.importWorkspace(b, x);
+  assert.deepEqual(customMod.readCustom(b).map((l) => l.id), ['custom-private-bucket', 'custom-oci-lab']);
+  assert.equal(b.progress['custom:custom-private-bucket.done'], true);
+  assert.equal(b.cohort, 'Cloud-101');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(b.dir, 'meta.json'), 'utf8')).cohort, 'Cloud-101');
+  // an older export without custom labs leaves them alone
+  const old = { ...x }; delete old.customLabs; delete old.cohort;
+  portable32.importWorkspace(b, old);
+  assert.equal(customMod.readCustom(b).length, 2); assert.equal(b.cohort, 'Cloud-101');
+  assert.throws(() => portable32.importWorkspace(b, { ...x, customLabs: [{ ...x.customLabs[0], id: '../x' }] }), /Custom lab 1/);
+  assert.equal(wsMod.cleanCohort('  Net=Ops <script> '), 'NetOps script');
+  assert.throws(() => wsMod.cleanCohort('x'.repeat(33)), /32/);
+  assert.throws(() => wsMod.cleanCohort(42), /text/);
+});
+
+test('v3.2 admin cohort tag: auth required, sanitized, shown in status and CSV with formula neutralization; learner endpoint too', async () => {
+  const s = await adminServer({ ADMIN_PASSWORD: 'adm-secret', ENABLED_CLOUDS: 'aws,azure,gcp,oci' });
+  try {
+    for (const n of ['c-ann', 'c-bob', 'c-cat', 'c-dan']) fs.mkdirSync(path.join(s.dir, 'ws', n), { recursive: true });
+    assert.equal((await s.call('/api/admin/workspace/c-ann/cohort', { method: 'POST', body: { cohort: 'NetOps' } })).status, 401);
+    const login = await s.call('/api/admin/login', { method: 'POST', body: { password: 'adm-secret' } });
+    const cookie = cookieOf(login.setCookie);
+    const set = (id, cohort) => s.call('/api/admin/workspace/' + id + '/cohort', { method: 'POST', body: { cohort }, cookie });
+    assert.equal((await set('c-ann', 'NetOps')).data.cohort, 'NetOps');
+    assert.equal((await set('c-bob', '  Net=Ops!  ')).data.cohort, 'NetOps');
+    assert.equal((await set('c-cat', '-FinOps.Q1')).data.cohort, '-FinOps.Q1');
+    assert.equal((await set('c-dan', 'x'.repeat(33))).status, 400);
+    assert.equal((await set('nope-none', 'x')).status, 404);
+    assert.equal((await set('../etc', 'x')).status, 404);
+    // learner sets own cohort
+    const mine = await s.call('/api/workspace/cohort', { method: 'POST', body: { cohort: 'Cloud 101' }, ws: 'c-dan' });
+    assert.equal(mine.data.cohort, 'Cloud 101');
+    assert.equal((await s.call('/api/workspace', { ws: 'c-dan' })).data.cohort, 'Cloud 101');
+    const st = (await s.call('/api/admin/status', { cookie })).data;
+    const by = Object.fromEntries(st.workspaces.map((w) => [w.id, w.cohort]));
+    assert.deepEqual(by, { 'c-ann': 'NetOps', 'c-bob': 'NetOps', 'c-cat': '-FinOps.Q1', 'c-dan': 'Cloud 101' });
+    assert.deepEqual(st.cohorts, ['-FinOps.Q1', 'Cloud 101', 'NetOps']);
+    const csv = await (await fetch(s.base + '/api/admin/export.csv', { headers: { cookie } })).text();
+    const lines = csv.trim().split(/\r?\n/);
+    assert.equal(lines[0], 'workspace_id,state,has_pin,last_activity_at,idle_minutes,disk_bytes,clouds,completed_labs,cohort');
+    assert.ok(lines.some((l) => l.startsWith('c-ann,') && l.endsWith(',NetOps')), csv);
+    assert.ok(lines.some((l) => l.startsWith('c-cat,') && l.endsWith(",'-FinOps.Q1")), csv);
+    assert.equal((await set('c-ann', '')).data.cohort, '');
+    assert.equal((await s.call('/api/admin/status', { cookie })).data.workspaces.find((w) => w.id === 'c-ann').cohort, '');
+  } finally { await s.stop(); }
+});
+
+test('v3.2 admin heatmap: per-lab and per-drill counts across workspaces, with cohort filtering', async () => {
+  const s = await adminServer({ ADMIN_PASSWORD: 'adm-secret', ENABLED_CLOUDS: 'aws,azure,gcp,oci' });
+  try {
+    const LABS = (await import('../server/labs.js')).LABS, AZ = (await import('../server/labs-azure.js')).AZURE_LABS;
+    const doneLab = (space, lab) => Object.fromEntries(lab.steps.map((st) => [space + ':' + lab.id + '.' + st.id, true]));
+    const mk = (name, cohort, progress) => { const d = path.join(s.dir, 'ws', name); fs.mkdirSync(d, { recursive: true }); fs.writeFileSync(path.join(d, 'meta.json'), JSON.stringify({ cloud: 'aws', engine: 'localstack', progress, ...(cohort ? { cohort } : {}) })); };
+    mk('h-a', 'Alpha', { ...doneLab('localstack', LABS[0]), ...doneLab('moto', LABS[1]), 'localstack:drill1.done': true });
+    mk('h-b', 'Alpha', { ...doneLab('localstack', LABS[0]), ...doneLab('azure', AZ[0]), 'azure:azure-drill1.done': true });
+    mk('h-c', '', { ...doneLab('localstack', LABS[0]), 'localstack:lab2.init': true });
+    const login = await s.call('/api/admin/login', { method: 'POST', body: { password: 'adm-secret' } });
+    const st = (await s.call('/api/admin/status', { cookie: cookieOf(login.setCookie) })).data;
+    const h = st.heatmap;
+    assert.equal(h.total, 3); assert.equal(h.labs.length, 48); assert.equal(h.drills.length, 12);
+    const cell = (id, hm = h) => [...hm.labs, ...hm.drills].find((x) => x.id === id);
+    assert.equal(cell('lab1').completed, 3); assert.equal(cell('lab1').pct, 100);
+    assert.equal(cell('lab2').completed, 1); assert.equal(cell('lab2').pct, 33);
+    assert.equal(cell('azure-lab1').completed, 1);
+    assert.equal(cell('aws-drill1').completed, 1); assert.equal(cell('azure-drill1').completed, 1);
+    assert.equal(cell('gcp-lab12').completed, 0);
+    assert.ok(h.stuck.length > 0 && h.stuck.every((x) => x.completed === 0));
+    const rows = st.workspaces;
+    const alpha = admin.buildHeatmap(rows, 'alpha');
+    assert.equal(alpha.total, 2); assert.equal(cell('lab1', alpha).completed, 2); assert.equal(cell('lab2', alpha).completed, 1); assert.equal(cell('lab2', alpha).pct, 50);
+    const none = admin.buildHeatmap(rows, '');
+    assert.equal(none.total, 1); assert.equal(cell('lab1', none).completed, 1); assert.equal(cell('azure-lab1', none).completed, 0);
+    assert.equal(admin.buildHeatmap(rows, 'Nobody').total, 0);
+    assert.deepEqual(admin.buildHeatmap([], undefined).stuck, []);
+  } finally { await s.stop(); }
+});
+
+test('v3.2 custom lab API: CRUD, load writes starter, verify records completion, packs, PIN lock hides them', async () => {
+  const s = await adminServer({ ENABLED_CLOUDS: 'aws,azure,gcp,oci' });
+  try {
+    const ws = 'api-custom';
+    const c = await s.call('/api/custom-labs', { method: 'POST', body: sampleLab(), ws });
+    assert.equal(c.status, 201); assert.equal(c.data.id, 'custom-private-bucket');
+    assert.equal((await s.call('/api/custom-labs', { method: 'POST', body: sampleLab({ cloud: 'nope' }), ws })).status, 400);
+    assert.equal((await s.call('/api/custom-labs/custom-..%2F..%2Fx', { ws })).status, 404);
+    assert.equal((await s.call('/api/custom-labs/custom-private-bucket/load', { method: 'POST', body: {}, ws })).data.project, 'custom-private-bucket');
+    const files = (await s.call('/api/projects/custom-private-bucket/files', { ws })).data.files;
+    assert.equal(files.find((f) => f.name === 'main.tf').content, '# start here\n');
+    assert.equal((await s.call('/api/custom-labs/custom-private-bucket/verify', { method: 'POST', body: {}, ws })).data.passed, false);
+    const assist = (await s.call('/api/custom-labs/custom-private-bucket/assist', { ws })).data;
+    assert.equal(assist.hints.length, 3); assert.match(assist.solution['main.tf'], /aws_s3_bucket/);
+    await s.call('/api/projects/custom-private-bucket/files/main.tf', { method: 'PUT', body: { content: sampleLab().solutionTf }, ws });
+    const v = (await s.call('/api/custom-labs/custom-private-bucket/verify', { method: 'POST', body: {}, ws })).data;
+    assert.equal(v.passed, true); assert.equal(v.done, true);
+    await s.call('/api/projects/custom-private-bucket/restore', { method: 'POST', body: {}, ws });
+    assert.equal((await s.call('/api/projects/custom-private-bucket/files', { ws })).data.files.find((f) => f.name === 'main.tf').content, '# start here\n');
+    assert.equal((await s.call('/api/custom-labs', { ws })).data.labs[0].done, true);
+    const other = 'api-custom-2';
+    const pack = (await s.call('/api/custom-labs/export', { ws })).data;
+    assert.equal(pack.format, 'cloud-simulator-lab-pack-v1');
+    assert.equal((await s.call('/api/custom-labs/import', { method: 'POST', body: { pack }, ws: other })).data.imported, 1);
+    assert.equal((await s.call('/api/custom-labs', { ws: other })).data.labs[0].id, 'custom-private-bucket');
+    const upd = await s.call('/api/custom-labs/custom-private-bucket', { method: 'PUT', body: sampleLab({ title: 'Edited' }), ws });
+    assert.equal(upd.data.title, 'Edited');
+    assert.equal((await s.call('/api/custom-labs/custom-private-bucket', { method: 'DELETE', ws })).data.deleted, 'custom-private-bucket');
+    assert.equal((await s.call('/api/custom-labs', { ws })).data.labs.length, 0);
+    // custom project folders are accepted, traversal is not
+    assert.equal((await s.call('/api/projects/custom-private-bucket/files', { ws })).status, 200);
+    assert.equal((await s.call('/api/projects/custom-..%2Fx/files', { ws })).status, 400);
+  } finally { await s.stop(); }
 });
