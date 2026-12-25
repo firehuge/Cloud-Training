@@ -180,6 +180,8 @@ api.get('/exam', (req, res) => res.json(exam.summary(req.ws)));
 api.post('/exam/answer', (req, res) => res.json(exam.answer(req.ws, req.body)));
 api.post('/exam/mock', (req, res) => res.json(exam.mock(req.ws, req.body)));
 api.delete('/exam', (req, res) => res.json(exam.clear(req.ws)));
+api.post('/exam/cards', (req, res) => res.json(exam.card(req.ws, req.body || {})));
+api.post('/exam/cards/reset', (req, res) => res.json(exam.resetCards(req.ws, req.body || {})));
 
 // ---------- topology ----------
 const topo = new Map();

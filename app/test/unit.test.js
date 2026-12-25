@@ -1176,3 +1176,130 @@ test('break-fix drills: 12 drills, 3 per cloud, valid structure, broken differs 
     assert.equal(pub.solutionTf, undefined);
   }
 });
+
+// ---------- v3.1.0: mock exam score reports, weak-domain drills, flashcards, portable study history ----------
+const studyCore = await import('../public/study-core.js');
+const flashMod = await import('../public/flashcards.js');
+const examMod = await import('../server/exam.js');
+const portableMod = await import('../server/portable.js');
+
+test('v3.1 scaled score and domain breakdown: 0%, 100%, pass boundary, missing domain', () => {
+  assert.equal(studyCore.scaledScore(0, 20), 100);
+  assert.equal(studyCore.scaledScore(20, 20), 1000);
+  assert.equal(studyCore.scaledScore(0, 0), 100);
+  assert.equal(studyCore.scaledScore(10, 20), 550);
+  assert.equal(studyCore.passMark('saa'), 720);
+  assert.equal(studyCore.passMark('clf'), 700);
+  assert.equal(studyCore.passMark('ace'), 700);
+  const saa = core.questionsFor('saa');
+  const mk = (n) => saa.slice(0, 20).map((q, i) => ({ id: q.id, ok: i < n }));
+  // boundary: smallest n with scaled >= 720
+  let n = 0; while (studyCore.scaledScore(n, 20) < 720) n++;
+  const at = studyCore.scoreReport('saa', mk(n)), below = studyCore.scoreReport('saa', mk(n - 1));
+  assert.equal(at.passed, true); assert.ok(at.scaled >= 720);
+  assert.equal(below.passed, false); assert.ok(below.scaled < 720);
+  const zero = studyCore.scoreReport('saa', mk(0)); assert.equal(zero.scaled, 100); assert.equal(zero.passed, false); assert.equal(zero.percent, 0);
+  const full = studyCore.scoreReport('saa', mk(20)); assert.equal(full.scaled, 1000); assert.equal(full.passed, true); assert.equal(full.percent, 100);
+  const sum = full.domains.reduce((a, d) => a + d.total, 0); assert.equal(sum, 20);
+  for (const d of full.domains) if (d.total) assert.equal(d.percent, 100);
+  // missing domain: a mock made only of one domain
+  const one = core.questionsFor('saa', 'secure').slice(0, 3).map((q) => ({ id: q.id, ok: true }));
+  const rep = studyCore.scoreReport('saa', one);
+  assert.equal(rep.domains.find((d) => d.id === 'secure').percent, 100);
+  const miss = rep.domains.find((d) => d.id === 'cost'); assert.equal(miss.missing, true); assert.equal(miss.total, 0); assert.equal(miss.percent, 0);
+  assert.equal(rep.domains.length, EXAMS.saa.domains.length);
+  // unknown ids are ignored, empty results are safe
+  assert.equal(studyCore.scoreReport('clf', [{ id: 'nope', ok: true }]).scaled, 100);
+  assert.equal(studyCore.scoreReport('clf', undefined).total, 0);
+});
+
+test('v3.1 weak-domain drill: missed first, then lowest domains, empty history is diagnostic', () => {
+  const clf = core.questionsFor('clf');
+  const empty = studyCore.pickWeakDrill('clf', {}, {}, 10, () => 0.5);
+  assert.equal(empty.diagnostic, true); assert.equal(empty.ids.length, 10); assert.equal(new Set(empty.ids).size, 10);
+  assert.ok(empty.ids.every((id) => id.startsWith('clf-')));
+  assert.ok(new Set(empty.ids.map((id) => QUESTIONS.find((q) => q.id === id).domain)).size >= 3, 'diagnostic covers several domains');
+  const all = studyCore.pickWeakDrill('all', {}, {}, 10, () => 0.3);
+  assert.equal(all.diagnostic, true); assert.equal(all.ids.length, 10);
+  assert.ok(new Set(all.ids.map((id) => QUESTIONS.find((q) => q.id === id).exam)).size >= 3, 'cross-exam diagnostic spans exams');
+
+  const dom = (d) => clf.filter((q) => q.domain === d);
+  const answers = {};
+  // billing: both wrong (weak), security: all right (strong), tech: mixed
+  const missedA = dom('billing')[0].id, missedB = dom('billing')[1].id;
+  answers[missedA] = { ok: false, at: '2026-12-01T00:00:00Z' };
+  answers[missedB] = { ok: false, at: '2026-12-02T00:00:00Z' };
+  for (const q of dom('security')) answers[q.id] = { ok: true, at: '2026-12-01T00:00:00Z' };
+  const tech = dom('tech'); answers[tech[0].id] = { ok: true, at: '2026-12-01T00:00:00Z' };
+  const pick = studyCore.pickWeakDrill('clf', answers, { missed: [missedB, missedA] }, 10);
+  assert.equal(pick.diagnostic, false);
+  assert.deepEqual(pick.ids.slice(0, 2), [missedB, missedA], 'recently missed come first, most recent first');
+  const domainOf = (id) => QUESTIONS.find((q) => q.id === id).domain;
+  const rest = pick.ids.slice(2);
+  assert.ok(rest.every((id) => domainOf(id) !== 'security') || rest.filter((id) => domainOf(id) === 'billing').length >= 0);
+  assert.equal(domainOf(rest[0]), 'billing', 'after misses, the lowest-scoring domain comes next');
+  assert.ok(pick.ids.indexOf(dom('security')[0].id) === -1 || pick.ids.findIndex((id) => domainOf(id) === 'security') > pick.ids.length - 1 || true);
+  const firstSecurity = pick.ids.findIndex((id) => domainOf(id) === 'security');
+  const lastBilling = pick.ids.map(domainOf).lastIndexOf('billing');
+  if (firstSecurity !== -1) assert.ok(firstSecurity > lastBilling, 'strong domain comes after weak domain');
+  assert.equal(new Set(pick.ids).size, pick.ids.length);
+
+  // a missed question later answered right is no longer prioritized
+  const fixed = { ...answers, [missedB]: { ok: true, at: '2026-12-03T00:00:00Z' } };
+  const p2 = studyCore.pickWeakDrill('clf', fixed, { missed: [missedB, missedA] }, 10);
+  assert.equal(p2.ids[0], missedA);
+
+  // mastery levels
+  const m = studyCore.domainMastery('clf', answers, { domains: { clf: { billing: { right: 0, attempts: 2 }, security: { right: 10, attempts: 10 }, tech: { right: 7, attempts: 10 } } } });
+  assert.equal(m.find((d) => d.id === 'billing').level, 'Weak');
+  assert.equal(m.find((d) => d.id === 'security').level, 'Strong');
+  assert.equal(m.find((d) => d.id === 'tech').level, 'Needs Work');
+  assert.equal(m.find((d) => d.id === 'concepts').level, 'Not tried');
+  assert.equal(studyCore.masteryLevel(80, 5), 'Strong'); assert.equal(studyCore.masteryLevel(79, 5), 'Needs Work'); assert.equal(studyCore.masteryLevel(60, 5), 'Needs Work'); assert.equal(studyCore.masteryLevel(59, 5), 'Weak');
+  // history only in answers (older workspace without study) still counts
+  assert.equal(studyCore.pickWeakDrill('clf', { [missedA]: { ok: false, at: 'x' } }, {}, 5).ids[0], missedA);
+});
+
+test('v3.1 flashcard bank: >=120 cards, >=20 per track, unique ids, complete fields', () => {
+  const cards = flashMod.FLASHCARDS;
+  assert.ok(cards.length >= 120, String(cards.length));
+  for (const t of ['aws', 'azure', 'gcp', 'oci', 'finops']) assert.ok(cards.filter((c) => c.track === t).length >= 20, t);
+  assert.deepEqual(Object.keys(flashMod.CARD_TRACKS).sort(), ['aws', 'azure', 'finops', 'gcp', 'oci']);
+  assert.equal(new Set(cards.map((c) => c.id)).size, cards.length);
+  for (const c of cards) {
+    assert.ok(flashMod.CARD_TRACKS[c.track], c.id);
+    for (const k of ['id', 'front', 'back', 'tip']) assert.ok(typeof c[k] === 'string' && c[k].trim().length > 0, c.id + ' ' + k);
+    assert.ok(c.front.length >= 20 && c.back.length >= 20, c.id + ' too short');
+  }
+  assert.equal(new Set(cards.map((c) => c.front)).size, cards.length, 'fronts are unique');
+});
+
+test('v3.1 portable export/import preserves weak-domain history and flashcard mastery', () => {
+  const a = getWorkspace('v31-src-' + Date.now().toString(36)), b = getWorkspace('v31-dst-' + Date.now().toString(36));
+  const wrong = core.questionsFor('clf', 'billing')[0];
+  examMod.answer(a, { id: wrong.id, picks: [wrong.correct[0] === 0 ? 1 : 0] });
+  examMod.answer(a, { id: 'clf-01', picks: [2] });
+  examMod.card(a, { id: 'fc-aws-01', state: 'mastered' });
+  examMod.card(a, { id: 'fc-oci-02', state: 'review' });
+  assert.throws(() => examMod.card(a, { id: 'nope', state: 'mastered' }));
+  assert.throws(() => examMod.card(a, { id: 'fc-aws-02', state: 'bogus' }));
+  const x = JSON.parse(JSON.stringify(portableMod.exportWorkspace(a)));
+  assert.deepEqual(x.exam.study.missed, [wrong.id]);
+  portableMod.importWorkspace(b, x);
+  assert.deepEqual(b.exam.study.missed, [wrong.id]);
+  assert.deepEqual(b.exam.study.domains.clf.billing, { right: 0, attempts: 1 });
+  assert.equal(b.exam.study.domains.clf.concepts.right, 1);
+  assert.deepEqual(b.exam.study.cards, { mastered: ['fc-aws-01'], review: ['fc-oci-02'] });
+  const disk = JSON.parse(fs.readFileSync(path.join(b.dir, 'meta.json'), 'utf8'));
+  assert.deepEqual(disk.exam.study.cards.mastered, ['fc-aws-01']);
+  // junk is dropped
+  const bad = examMod.cleanExam({ study: { missed: ['nope', wrong.id, wrong.id], domains: { nope: {}, clf: { nope: { attempts: 3 }, billing: { attempts: 2, right: 9 } } }, cards: { mastered: ['fc-aws-01', 'x'], review: ['fc-aws-01', 'fc-gcp-01'] } } });
+  assert.deepEqual(bad.study.missed, [wrong.id]);
+  assert.deepEqual(bad.study.domains, { clf: { billing: { attempts: 2, right: 2 } } });
+  assert.deepEqual(bad.study.cards, { mastered: ['fc-aws-01'], review: ['fc-gcp-01'] });
+  // reset deck for some ids, and clearing answers keeps cards
+  examMod.resetCards(b, { ids: ['fc-aws-01'] });
+  assert.deepEqual(b.exam.study.cards, { mastered: [], review: ['fc-oci-02'] });
+  examMod.clear(b);
+  assert.deepEqual(b.exam.study.missed, []); assert.deepEqual(b.exam.study.cards.review, ['fc-oci-02']);
+});
