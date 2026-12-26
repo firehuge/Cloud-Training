@@ -37,6 +37,7 @@ resource "google_compute_instance" "app" {
   name         = "vm-app11"
   machine_type = "e2-medium"
   zone         = "us-central1-a"
+  allow_stopping_for_update = true
   tags         = ["app"]
   boot_disk {
     initialize_params {

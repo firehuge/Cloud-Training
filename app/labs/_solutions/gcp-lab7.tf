@@ -125,6 +125,7 @@ resource "google_compute_instance" "db" {
     #!/bin/bash
     # The database listens on port 5432.
     apt-get update && apt-get install -y postgresql
+    postgresql --port 5432 &
   EOT
 }
 

@@ -40,6 +40,23 @@ const many = (one, all) => (all?.length ? all : one === undefined || one === nul
 const rule = (r) => { const p = r.properties || {}; return { name: r.name, priority: p.priority, dir: low(p.direction), allow: low(p.access) === 'allow', proto: low(p.protocol) || '*', from: many(p.sourceAddressPrefix, p.sourceAddressPrefixes), to: many(p.destinationAddressPrefix, p.destinationAddressPrefixes), ports: many(p.destinationPortRange, p.destinationPortRanges) }; };
 const refs = (l) => (l || []).map((x) => low(x.id));
 
+/**
+ * Turn the virtualNetworks listing into VNets with their peerings.
+ * floci-az lists each peering as its own item (.../virtualNetworks/<vnet>/virtualNetworkPeerings/<name>) instead of
+ * nesting it under the VNet, and it does not report peeringState. Attach those items to their parent VNet, and call a
+ * peering Connected when the other side has the matching peering back, otherwise Initiated.
+ */
+export function azureVnets(items, basic = (kind, r) => ({ id: low(r.id), arm: r.id, kind, name: r.name, group: rgOf(r.id), location: r.location, tags: r.tags || {} })) {
+  const isPeering = (v) => /\/virtualnetworkpeerings\//i.test(v.id || '');
+  const peerItems = items.filter(isPeering);
+  const vnets = items.filter((v) => !isPeering(v)).map((v) => ({ ...basic('vnet', v), cidrs: v.properties?.addressSpace?.addressPrefixes || [], peerings: (v.properties?.virtualNetworkPeerings || []).map((p) => ({ name: p.name, to: low(p.properties?.remoteVirtualNetwork?.id), state: p.properties?.peeringState })) }));
+  for (const p of peerItems) {
+    const parent = vnets.find((v) => v.id === low(p.id).replace(/\/virtualnetworkpeerings\/[^/]+$/, ''));
+    if (parent && !parent.peerings.some((x) => x.name === p.name)) parent.peerings.push({ name: p.name, to: low(p.properties?.remoteVirtualNetwork?.id), state: p.properties?.peeringState });
+  }
+  for (const v of vnets) for (const p of v.peerings) if (!p.state) p.state = vnets.find((x) => x.id === p.to)?.peerings.some((q) => q.to === v.id) ? 'Connected' : 'Initiated';
+  return vnets;
+}
 export async function readAzure(ws) {
   const sub = subscriptionId(ws), base = `/subscriptions/${sub}`;
   const [groups, ...lists] = await Promise.all([list(`${base}/resourceGroups?api-version=2021-04-01`), ...Object.values(TYPES).map(([type, v]) => list(`${base}/providers/${type}?api-version=${v}`))]);
@@ -49,7 +66,7 @@ export async function readAzure(ws) {
   const basic = (kind, r) => ({ id: low(r.id), arm: r.id, kind, name: r.name, group: rgOf(r.id), location: r.location, tags: r.tags || {} });
   const t = { cloud: 'azure', engine: 'azure', account: sub, principals: [], raw: {} };
   t.groups = groups.map((g) => ({ ...basic('group', g), group: g.name }));
-  t.vnets = got.vnets.map((v) => ({ ...basic('vnet', v), cidrs: v.properties.addressSpace?.addressPrefixes || [], peerings: (v.properties.virtualNetworkPeerings || []).map((p) => ({ name: p.name, to: low(p.properties?.remoteVirtualNetwork?.id), state: p.properties?.peeringState })) }));
+  t.vnets = azureVnets(got.vnets, basic);
   t.subnets = got.vnets.flatMap((v) => (v.properties.subnets || []).map((s) => ({ ...basic('subnet', s), location: v.location, vnet: low(v.id), cidr: s.properties.addressPrefix || s.properties.addressPrefixes?.[0] || '', nsg: low(s.properties.networkSecurityGroup?.id), routes: low(s.properties.routeTable?.id), nat: low(s.properties.natGateway?.id) })));
   t.nsgs = got.nsgs.map((g) => ({ ...basic('nsg', g), rules: (g.properties.securityRules || []).map(rule).sort((a, b) => a.priority - b.priority), defaults: (g.properties.defaultSecurityRules || []).map(rule) }));
   t.ips = got.ips.map((p) => ({ ...basic('ip', p), address: p.properties.ipAddress, fqdn: p.properties.dnsSettings?.fqdn || '', sku: p.sku?.name || 'Basic' }));

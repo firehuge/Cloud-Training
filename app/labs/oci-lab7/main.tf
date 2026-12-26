@@ -123,7 +123,7 @@ resource "oci_core_instance" "db" {
     source_id   = data.oci_core_images.ol.images[0].id
   }
   metadata = {
-    user_data = base64encode("#!/bin/bash\n# The database listens on port 5432.\nyum install -y postgresql-server\n")
+    user_data = base64encode("#!/bin/bash\n# The database listens on port 5432.\nyum install -y postgresql-server\npostgresql --port 5432 &\n")
   }
 }
 

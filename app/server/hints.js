@@ -138,7 +138,7 @@ export const HINTS = {
   "azure-lab11": [
     "Four lifecycle tasks: tag the resource group, add an app subnet, resize the VM, and remove the legacy subnet.",
     "Add tags to azurerm_resource_group \"main\", add an azurerm_subnet \"app\", change size on azurerm_linux_virtual_machine \"web\", and delete azurerm_subnet \"legacy\".",
-    "Add tags = { environment = \"prod\", owner = \"platform\" } to the resource group. Copy azurerm_subnet.web as app with address_prefixes = [\"10.110.2.0/24\"]. Set size = \"Standard_B2s\". Delete the resource \"azurerm_subnet\" \"legacy\" block."
+    "Add tags = { environment = \"prod\", owner = \"platform\" } to the resource group. Copy azurerm_subnet.web as app with address_prefixes = [\"10.110.2.0/24\"]. Set size = \"Standard_B2s\", then run terraform apply -replace=azurerm_linux_virtual_machine.web -auto-approve, because the simulator cannot resize a VM in place. Delete the resource \"azurerm_subnet\" \"legacy\" block."
   ],
   "azure-lab12": [
     "Four faults: a maintenance Deny blocks HTTP, the health probe checks port 8080, vm-web2 is missing from the backend pool, and SSH is open to the internet.",

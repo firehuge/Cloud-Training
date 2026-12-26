@@ -29,6 +29,17 @@ async function everywhere(base, kind) {
 }
 const bindings = (policy, scope, scopeName) => (policy?.bindings || []).flatMap((b) => (b.members || []).map((m) => ({ who: m, role: b.role, scope, scopeName })));
 
+/**
+ * floci-gcp fills in the default sourceRanges ["0.0.0.0/0"] on an ingress rule that uses sourceTags or
+ * sourceServiceAccounts and has no source ranges of its own. Real Google Cloud leaves sourceRanges empty there,
+ * so drop that default; otherwise a rule meant only for tagged servers looks open to the whole internet.
+ */
+export function sourceRangesOf(f) {
+  const ranges = f.sourceRanges || [];
+  const byIdentity = (f.sourceTags || []).length > 0 || (f.sourceServiceAccounts || []).length > 0;
+  if (byIdentity && f.direction !== 'EGRESS' && ranges.length === 1 && ranges[0] === '0.0.0.0/0') return [];
+  return ranges;
+}
 export async function readGcp(ws) {
   const project = projectId(ws), base = `/compute/v1/projects/${project}`, all = (kind) => list(`${base}/global/${kind}?maxResults=500`, 'items');
   const [networks, subnets, firewalls, instances, regional, global, rules, proxies, maps, services, checks, negs, buckets, accounts, policy, secrets, zones] = await Promise.all([
@@ -42,7 +53,7 @@ export async function readGcp(ws) {
   t.firewalls = firewalls.map((f) => ({
     ...basic('fw', f), vpc: pathOf(f.network), priority: f.priority ?? 1000, dir: f.direction === 'EGRESS' ? 'egress' : 'ingress', allow: !f.denied?.length, disabled: f.disabled === true,
     what: (f.denied?.length ? f.denied : f.allowed || []).map((a) => ({ proto: String(a.IPProtocol).toLowerCase(), ports: (a.ports || []).map(String) })),
-    from: f.sourceRanges || [], to: f.destinationRanges || [], fromTags: f.sourceTags || [], tags: f.targetTags || [], fromAccounts: f.sourceServiceAccounts || [], accounts: f.targetServiceAccounts || [],
+    from: sourceRangesOf(f), to: f.destinationRanges || [], fromTags: f.sourceTags || [], tags: f.targetTags || [], fromAccounts: f.sourceServiceAccounts || [], accounts: f.targetServiceAccounts || [],
   })).sort((a, b) => a.priority - b.priority || a.allow - b.allow);
   t.ips = [...regional, ...global].map((a) => ({ ...basic('ip', a), address: a.address, status: a.status, internal: a.addressType === 'INTERNAL' })).filter((a) => !a.internal);
   t.vms = instances.map((v) => {

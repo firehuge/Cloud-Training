@@ -1532,3 +1532,51 @@ test('v3.2 custom lab API: CRUD, load writes starter, verify records completion,
     assert.equal((await s.call('/api/projects/custom-..%2Fx/files', { ws })).status, 400);
   } finally { await s.stop(); }
 });
+
+// Regression tests for the live emulator quirks found on Rocky 9 with v3.2.1.
+import { azureVnets } from '../server/azure-topology.js';
+import { sourceRangesOf } from '../server/gcp-topology.js';
+
+test('DB startup scripts in azure/gcp/oci lab 7 make the trace see port 5432 listening', () => {
+  for (const f of ['labs/azure-lab7/main.tf', 'labs/_solutions/azure-lab7.tf', 'labs/gcp-lab7/main.tf', 'labs/_solutions/gcp-lab7.tf']) {
+    const s = fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    const m = /# The database listens on port 5432\.\n([\s\S]*?)\n\s*EOT/.exec(s);
+    assert.ok(m, `${f} has the database startup script`);
+    assert.ok(listeningPorts({ userData: m[1] }).includes(5432), `${f}: database listens on 5432`);
+  }
+  for (const f of ['labs/oci-lab7/main.tf', 'labs/_solutions/oci-lab7.tf']) {
+    const s = fs.readFileSync(new URL('../' + f, import.meta.url), 'utf8');
+    const m = /user_data = base64encode\("([^"]*database listens on port 5432[^"]*)"\)/.exec(s);
+    assert.ok(m, `${f} has the database user_data`);
+    assert.ok(listeningPorts({ userData: m[1].replaceAll('\\n', '\n') }).includes(5432), `${f}: database listens on 5432`);
+  }
+  // The old comment alone was not a listener.
+  assert.ok(!listeningPorts({ userData: '#!/bin/bash\n# The database listens on port 5432.\napt-get update && apt-get install -y postgresql\n' }).includes(5432));
+});
+
+test('floci-gcp default 0.0.0.0/0 next to sourceTags is not treated as open to the internet', () => {
+  assert.deepEqual(sourceRangesOf({ direction: 'INGRESS', sourceRanges: ['0.0.0.0/0'], sourceTags: ['web'] }), []);
+  assert.deepEqual(sourceRangesOf({ direction: 'INGRESS', sourceRanges: ['0.0.0.0/0'], sourceServiceAccounts: ['a@b'] }), []);
+  assert.deepEqual(sourceRangesOf({ direction: 'INGRESS', sourceRanges: ['0.0.0.0/0'] }), ['0.0.0.0/0']);
+  assert.deepEqual(sourceRangesOf({ direction: 'INGRESS', sourceRanges: ['10.0.0.0/8'], sourceTags: ['web'] }), ['10.0.0.0/8']);
+  assert.deepEqual(sourceRangesOf({ direction: 'INGRESS', sourceRanges: ['0.0.0.0/0', '10.0.0.0/8'], sourceTags: ['web'] }), ['0.0.0.0/0', '10.0.0.0/8']);
+  assert.deepEqual(sourceRangesOf({}), []);
+});
+
+test('floci-az peering items listed beside VNets are attached to their parent VNet', () => {
+  const base = '/subscriptions/S/resourceGroups/rg-lab8/providers/Microsoft.Network/virtualNetworks';
+  const vnet = (n, cidr) => ({ id: `${base}/${n}`, name: n, location: 'eastus', properties: { addressSpace: { addressPrefixes: [cidr] }, subnets: [] } });
+  const peer = (from, name, to) => ({ id: `${base}/${from}/virtualNetworkPeerings/${name}`, name, properties: { remoteVirtualNetwork: { id: `${base}/${to}` } } });
+  const both = azureVnets([peer('vnet-hub', 'hub-to-spoke', 'vnet-spoke'), vnet('vnet-hub', '10.80.0.0/16'), vnet('vnet-spoke', '10.81.0.0/16'), peer('vnet-spoke', 'spoke-to-hub', 'vnet-hub')]);
+  assert.deepEqual(both.map((v) => v.name), ['vnet-hub', 'vnet-spoke']);
+  const t = { vnets: both };
+  assert.equal(connected(t, both[0].id, both[1].id), true);
+  assert.deepEqual(both[0].peerings.map((p) => [p.name, p.state]), [['hub-to-spoke', 'Connected']]);
+  const one = azureVnets([peer('vnet-hub', 'hub-to-spoke', 'vnet-spoke'), vnet('vnet-hub', '10.80.0.0/16'), vnet('vnet-spoke', '10.80.0.0/16')]);
+  assert.equal(connected({ vnets: one }, one[0].id, one[1].id), false);
+  assert.equal(one[0].peerings[0].state, 'Initiated');
+  // Real Azure nests peerings under the VNet; that still works and keeps its own state.
+  const nested = vnet('vnet-hub', '10.0.0.0/16');
+  nested.properties.virtualNetworkPeerings = [{ name: 'p', properties: { remoteVirtualNetwork: { id: `${base}/vnet-spoke` }, peeringState: 'Connected' } }];
+  assert.deepEqual(azureVnets([nested])[0].peerings, [{ name: 'p', to: `${base}/vnet-spoke`.toLowerCase(), state: 'Connected' }]);
+});
